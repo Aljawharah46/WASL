@@ -1,0 +1,47 @@
+/**
+ * Single shared prototype state used by EVERY portal (customer, organizations, regulator).
+ * Changes are persisted through the StorageAdapter and broadcast to other open tabs,
+ * so an action in the organization portal immediately updates the customer view.
+ */
+import { useSyncExternalStore } from 'react';
+import type { AppState } from '../types';
+import { localStorageAdapter } from '../services/mock/localStorageAdapter';
+import { buildSeed, SEED_VERSION } from '../data/seed';
+
+const adapter = localStorageAdapter;
+let state: AppState = init();
+const listeners = new Set<() => void>();
+
+function init(): AppState {
+  const loaded = adapter.load();
+  if (loaded && loaded.version === SEED_VERSION) return loaded;
+  const fresh = buildSeed();
+  adapter.save(fresh);
+  return fresh;
+}
+
+const emit = () => listeners.forEach((l) => l());
+
+adapter.onExternalChange((s) => { state = s; emit(); });
+
+export const store = {
+  get: () => state,
+  subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  /** Apply a mutation to a cloned draft, then persist and notify. */
+  update(mutator: (draft: AppState) => void) {
+    const draft = structuredClone(state);
+    mutator(draft);
+    state = draft;
+    adapter.save(state);
+    emit();
+  },
+  reset() {
+    state = buildSeed();
+    adapter.save(state);
+    emit();
+  },
+};
+
+export function useAppState(): AppState {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}
