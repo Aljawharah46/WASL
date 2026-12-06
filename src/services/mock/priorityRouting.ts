@@ -3,7 +3,7 @@
  * shared-outage clustering. These are transparent demonstration rules, not
  * verified AI predictions.
  */
-import type { AppState, CaseSummary, Incident, L, Organization, PriorityAssessment, Region } from '../../types';
+import type { AppState, CaseRecord, CaseSummary, Incident, L, Organization, PriorityAssessment, Region, RoutingRecommendation } from '../../types';
 import type { PriorityService, RoutingService } from '../contracts';
 import { REGIONS, SERVICES } from '../../lib/labels';
 import { uid } from '../../lib/utils';
@@ -44,7 +44,8 @@ const DEPT_ACTION: Record<string, L> = {
   billing: { ar: 'مراجعة الرسوم المعترض عليها والرد على العميل', en: 'Review the disputed charge and respond to the customer' },
   radio: { ar: 'فحص التغطية في موقع العميل ومعالجة الضعف', en: 'Check coverage at the customer location and fix it' },
   care: { ar: 'مراجعة الحالة والتواصل مع العميل', en: 'Review the case and contact the customer' },
-  mediation: { ar: 'تحديد الجهة المسؤولة وتوجيه الحالة إليها', en: 'Identify the responsible organization and route the case' },
+  mediation: { ar: 'متابعة الوساطة بين الجهات المعنية حتى حل المشكلة', en: 'Mediate between the organizations involved until the problem is solved' },
+  routing: { ar: 'تحديد الجهة المختصة بالحالة (مراجعة فريق عمليات وصل)', en: 'Determine the competent organization (WASL operations review)' },
   backbone: { ar: 'فحص الشبكة الرئيسية ومعالجة العطل', en: 'Inspect backbone network and remediate' },
   fiber: { ar: 'صيانة كابلات الألياف المتأثرة', en: 'Repair affected fiber cables' },
 };
@@ -55,8 +56,9 @@ export const routingService: RoutingService = {
     const rules: L[] = [];
     const provider = orgs.find((o) => o.id === summary.providerId && o.type === 'provider');
     if (!provider || !provider.handles.includes(summary.service)) {
-      rules.push({ ar: 'لم يُحدَّد مقدم الخدمة بوضوح ← توجيه إلى منصة الوساطة لتحديد الجهة المسؤولة', en: 'Provider not clearly identified → route to mediation platform to identify the responsible party' });
-      return { suggestedOrgId: 'rabet', suggestedDepartmentId: 'mediation', rules, requiredAction: actionFor('mediation') };
+      // Never default to an intermediary just because the provider is unknown: WASL operations hold the case for review.
+      rules.push({ ar: 'لم يُحدَّد مقدم الخدمة بوضوح ← مراجعة بشرية لدى فريق عمليات وصل (لا يُوجَّه إلى جهة وساطة افتراضيًا)', en: 'Provider not clearly identified → human review by WASL operations (no default routing to an intermediary)' });
+      return { suggestedOrgId: 'wasl-ops', suggestedDepartmentId: 'routing', rules, requiredAction: actionFor('routing'), confident: false };
     }
     rules.push({ ar: `الخدمة (${SERVICES[summary.service].ar}) يقدمها ${provider.name.ar} ← الجهة المسؤولة`, en: `Service (${SERVICES[summary.service].en}) is provided by ${provider.name.en} → responsible organization` });
     let dept: string;
@@ -66,7 +68,55 @@ export const routingService: RoutingService = {
     else if (summary.symptom === 'full_outage' || summary.symptom === 'intermittent') { dept = provider.departments.some((d) => d.id === 'field') ? 'field' : 'network'; rules.push({ ar: 'انقطاع فردي متكرر ← الدعم الفني الميداني', en: 'Individual recurring outage → Field technical support' }); }
     else { dept = 'care'; rules.push({ ar: 'لا يوجد مؤشر فني محدد ← خدمة العملاء', en: 'No specific technical indicator → Customer care' }); }
     if (!provider.departments.some((d) => d.id === dept)) dept = 'care';
-    return { suggestedOrgId: provider.id, suggestedDepartmentId: dept, rules, requiredAction: actionFor(dept) };
+    return { suggestedOrgId: provider.id, suggestedDepartmentId: dept, rules, requiredAction: actionFor(dept), confident: true };
+  },
+
+  recommendAfterRejection(state, c, text, fromOrgId) {
+    const rules: L[] = [];
+    const reviews = c.reviews ?? [];
+    const declined = new Set<string>([fromOrgId, ...reviews.filter((r) => r.kind !== 'collaboration' && r.kind !== 'unclear').map((r) => r.fromOrgId ?? '')]);
+    const eligible = state.orgs.filter((o) => o.type === 'provider' && o.handles.includes(c.summary.service) && !declined.has(o.id));
+    const mentioned = mentionedOrgs(state.orgs.filter((o) => o.type === 'provider' || o.type === 'intermediary'), text).filter((o) => o.id !== fromOrgId);
+    const mentionedEligible = mentioned.filter((o) => eligible.some((e) => e.id === o.id));
+    if (mentionedEligible.length === 1) {
+      const o = mentionedEligible[0];
+      rules.push({ ar: `ذكر سبب الرفض ${o.name.ar}، وهي تقدّم خدمة ${SERVICES[c.summary.service].ar} ولم يسبق أن رفضت الحالة`, en: `The rejection reason names ${o.name.en}, which provides ${SERVICES[c.summary.service].en} and has not rejected the case` });
+      return { orgId: o.id, departmentId: deptFor(o, c), confident: true, rules };
+    }
+    if (mentioned.length > 1) rules.push({ ar: 'ذُكرت أكثر من جهة في سبب الرفض ← القرار غير قاطع', en: 'Several organizations are named in the reason → not conclusive' });
+    if (mentioned.some((o) => o.type === 'intermediary')) rules.push({ ar: 'لا تُسند الحالات آليًا إلى جهات الوساطة', en: 'Cases are never routed to intermediaries automatically' });
+    const p = c.summary.providerId;
+    if (p && p !== fromOrgId && eligible.some((e) => e.id === p) && !mentioned.length) {
+      const o = eligible.find((e) => e.id === p)!;
+      rules.push({ ar: `مقدم الخدمة المسجّل في الملخص المعتمد هو ${o.name.ar}`, en: `The approved summary names ${o.name.en} as the provider` });
+      return { orgId: o.id, departmentId: deptFor(o, c), confident: true, rules };
+    }
+    if (eligible.length === 1) {
+      rules.push({ ar: `جهة مؤهلة واحدة متبقية (${eligible[0].name.ar}) — تحتاج تأكيدًا بشريًا`, en: `One eligible organization left (${eligible[0].name.en}) — needs human confirmation` });
+      return { orgId: eligible[0].id, departmentId: deptFor(eligible[0], c), confident: false, rules };
+    }
+    rules.push(eligible.length
+      ? { ar: `${eligible.length} جهات مؤهلة لهذه الخدمة ولا يوجد مؤشر قاطع ← مراجعة بشرية`, en: `${eligible.length} eligible organizations and no conclusive indicator → human review` }
+      : { ar: 'لا توجد جهة مؤهلة لم ترفض الحالة ← مراجعة بشرية', en: 'No eligible organization that has not rejected the case → human review' });
+    return { confident: false, rules };
+  },
+
+  recommendCollaboration(state, c, text, fromOrgId) {
+    const rules: L[] = [];
+    const candidates = state.orgs.filter((o) => (o.type === 'provider' || o.type === 'intermediary') && o.id !== fromOrgId);
+    const mentioned = mentionedOrgs(candidates, text);
+    if (mentioned.length === 1) {
+      rules.push({ ar: `طلب التعاون يحدد ${mentioned[0].name.ar} صراحةً`, en: `The request explicitly names ${mentioned[0].name.en}` });
+      return { orgId: mentioned[0].id, departmentId: mentioned[0].departments[0]?.id, confident: true, rules };
+    }
+    const infra = /ألياف|كابل|بنية تحتية|البنية|شبكة رئيسية|fib(er|re)|cable|backbone|infrastructure/i.test(text);
+    const nitaq = candidates.find((o) => o.id === 'nitaq');
+    if (!mentioned.length && infra && c.summary.service === 'home_internet' && nitaq) {
+      rules.push({ ar: 'الطلب يخص البنية التحتية المشتركة للإنترنت المنزلي ← جهة البنية التحتية', en: 'Request concerns shared home-internet infrastructure → infrastructure organization' });
+      return { orgId: nitaq.id, departmentId: 'fiber', confident: true, rules };
+    }
+    rules.push({ ar: 'تعذّر تحديد الجهة المتعاونة بقواعد قاطعة ← مراجعة فريق عمليات وصل', en: 'The collaborating organization could not be determined conclusively → WASL operations review' });
+    return { confident: false, rules };
   },
 
   detectIncident(state, summary, region) {
@@ -91,6 +141,17 @@ export const routingService: RoutingService = {
     return undefined;
   },
 };
+
+/** Organizations named in free text (Arabic or English full/short names). */
+function mentionedOrgs(orgs: Organization[], text: string) {
+  const v = text.toLowerCase();
+  return orgs.filter((o) => [o.name.ar, o.short.ar, o.name.en, o.short.en].some((n) => n && v.includes(n.toLowerCase())));
+}
+function deptFor(o: Organization, c: CaseRecord) {
+  const want = c.summary.service === 'billing' ? 'billing' : c.summary.service === 'mobile_network' ? 'radio' : 'network';
+  return (o.departments.find((d) => d.id === want) ?? o.departments.find((d) => d.id === 'network') ?? o.departments[0])?.id;
+}
+export type { RoutingRecommendation };
 
 export const regionLabel = (r?: Region) => (r ? REGIONS[r] : REGIONS.other);
 export const newSignalId = () => uid('sig');

@@ -1,25 +1,29 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, PrefsProvider } from './providers';
-import { CustomerLayout, OrgLayout, PublicLayout, RegulatorLayout } from '../layouts/Layouts';
+import { CustomerLayout, OrgLayout, RegulatorLayout } from '../layouts/Layouts';
 import { DemoControl } from '../components/demo/DemoControl';
+import { AccessibilityProvider } from '../components/a11y/AccessibilityPanel';
 import { services } from '../services';
 
 import { Landing } from '../pages/Landing';
-import { CustomerLogin, OrgLogin, RegulatorLogin, Register } from '../pages/auth/AuthPages';
+import { HomeShell } from '../pages/home/HomeShell';
+import { EntitiesPage, JourneyPage } from '../pages/home/InfoPages';
+import { CustomerLogin, OrgLogin, Register } from '../pages/auth/AuthPages';
+import { CstPortal } from '../pages/auth/CstPortal';
 import { CustomerHome } from '../pages/customer/CustomerHome';
 import { AssistantChat } from '../pages/customer/AssistantChat';
 import { VoiceAssistant } from '../pages/customer/VoiceAssistant';
 import { SummaryReview } from '../pages/customer/SummaryReview';
-import { CustomerCases, CustomerCaseDetail } from '../pages/customer/CustomerCases';
+import { CustomerCases } from '../pages/customer/CustomerCases';
 import { CustomerSettings } from '../pages/customer/CustomerSettings';
 import { NotificationsPage } from '../pages/shared/NotificationsPage';
 import { OrgInbox } from '../pages/org/OrgInbox';
 import { OrgCaseDetail } from '../pages/org/OrgCaseDetail';
 import { OrgTasks } from '../pages/org/OrgTasks';
-import { Incidents } from '../pages/org/Incidents';
 import { RegulatorOverview } from '../pages/regulator/RegulatorOverview';
-import { RegulatorEscalations } from '../pages/regulator/RegulatorEscalations';
+import { RegulatorReview } from '../pages/regulator/RegulatorReview';
+import { RegulatorIncidents } from '../pages/regulator/RegulatorIncidents';
 import { RegulatorProviders } from '../pages/regulator/RegulatorProviders';
 import { RegulatorCases, RegulatorCaseDetail } from '../pages/regulator/RegulatorCases';
 import { NotFound } from '../pages/NotFound';
@@ -39,22 +43,34 @@ export function App() {
     <PrefsProvider>
       <AuthProvider>
         <BrowserRouter>
+          <AccessibilityProvider>
           <DeadlineMonitor />
           <Routes>
-            <Route element={<PublicLayout />}>
+            {/* public site (my.gov.sa-style homepage + info pages) */}
+            <Route element={<HomeShell />}>
               <Route index element={<Landing />} />
+              <Route path="entities" element={<EntitiesPage />} />
+              <Route path="journey" element={<JourneyPage />} />
+              {/* sign-in pages share the same public header/footer */}
               <Route path="login" element={<CustomerLogin />} />
               <Route path="register" element={<Register />} />
               <Route path="org/login" element={<OrgLogin />} />
-              <Route path="regulator/login" element={<RegulatorLogin />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
+            <Route path="entities.html" element={<Navigate to="/entities" replace />} />
+            <Route path="journey.html" element={<Navigate to="/journey" replace />} />
+            {/* portal entry aliases used by the homepage */}
+            <Route path="individuals" element={<Navigate to="/login" replace />} />
+            <Route path="entities-portal" element={<Navigate to="/org/login" replace />} />
+            {/* private staff sign-in — intentionally not linked from any public page */}
+            <Route path="cst-portal" element={<CstPortal />} />
             <Route path="app" element={<CustomerLayout />}>
               <Route index element={<CustomerHome />} />
               <Route path="assistant" element={<AssistantChat />} />
               <Route path="voice" element={<VoiceAssistant />} />
               <Route path="review" element={<SummaryReview />} />
               <Route path="cases" element={<CustomerCases />} />
-              <Route path="cases/:id" element={<CustomerCaseDetail />} />
+              <Route path="cases/:id" element={<CustomerCases />} />
               <Route path="notifications" element={<NotificationsPage />} />
               <Route path="settings" element={<CustomerSettings />} />
             </Route>
@@ -62,22 +78,24 @@ export function App() {
               <Route index element={<OrgInbox />} />
               <Route path="cases/:id" element={<OrgCaseDetail />} />
               <Route path="tasks" element={<OrgTasks />} />
-              <Route path="incidents" element={<Incidents />} />
+              {/* incident monitoring & routing review moved to the oversight portal — old URL is not reachable here */}
+              <Route path="incidents" element={<Navigate to="/org" replace />} />
               <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="*" element={<Navigate to="/org" replace />} />
             </Route>
             <Route path="regulator" element={<RegulatorLayout />}>
               <Route index element={<RegulatorOverview />} />
-              <Route path="escalations" element={<RegulatorEscalations />} />
+              <Route path="review" element={<RegulatorReview />} />
+              <Route path="escalations" element={<Navigate to="/regulator/review" replace />} />
+              <Route path="incidents" element={<RegulatorIncidents />} />
               <Route path="providers" element={<RegulatorProviders />} />
               <Route path="cases" element={<RegulatorCases />} />
               <Route path="cases/:id" element={<RegulatorCaseDetail />} />
               <Route path="notifications" element={<NotificationsPage />} />
             </Route>
-            <Route element={<PublicLayout />}>
-              <Route path="*" element={<NotFound />} />
-            </Route>
           </Routes>
           <DemoControl />
+          </AccessibilityProvider>
         </BrowserRouter>
       </AuthProvider>
     </PrefsProvider>

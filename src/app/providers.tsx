@@ -4,11 +4,42 @@ import { useAppState } from '../store/store';
 import { services, type Actor } from '../services';
 
 /* ------------------------------------------------------------ preferences */
-export interface Prefs {
-  lang: Lang;
-  textSize: 'base' | 'lg' | 'xl';
-  highContrast: boolean;
+export type TextScale = 100 | 110 | 125 | 150 | 175;
+export type ContrastMode = 'off' | 'light' | 'dark';
+export type SaturationMode = 'off' | 'low' | 'high' | 'gray';
+export type AlignMode = 'off' | 'right' | 'center' | 'left';
+export type Level = 0 | 1 | 2 | 3;
+
+/** Settings owned by the accessibility panel ("وصول"). Reset restores exactly these. */
+export interface A11yPrefs {
+  contrast: ContrastMode;
+  saturation: SaturationMode;
+  textScale: TextScale;
+  lineHeight: Level;
+  letterSpacing: Level;
+  wordSpacing: Level;
+  align: AlignMode;
+  highlightLinks: boolean;
+  highlightHeadings: boolean;
+  hideImages: boolean;
   reduceMotion: boolean;
+  bigCursor: boolean;
+  dyslexiaFont: boolean;
+  textHints: boolean;
+  panelLarge: boolean;
+  panelLang: Lang;
+}
+
+const osReducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+export const a11yDefaults = (): A11yPrefs => ({
+  contrast: 'off', saturation: 'off', textScale: 100, lineHeight: 0, letterSpacing: 0, wordSpacing: 0, align: 'off',
+  highlightLinks: false, highlightHeadings: false, hideImages: false,
+  reduceMotion: osReducedMotion(), // respect the operating-system preference by default
+  bigCursor: false, dyslexiaFont: false, textHints: false, panelLarge: false, panelLang: 'ar',
+});
+
+export interface Prefs extends A11yPrefs {
+  lang: Lang;
   speechRate: number;
   speechPitch: number;
   /** chosen speech-synthesis voice per language ('' = automatic: best Saudi Arabic / English voice) */
@@ -17,20 +48,67 @@ export interface Prefs {
   demoPanel: boolean; // judging controls visibility (hidden during presentation)
 }
 const PREFS_KEY = 'wasl.prototype.prefs';
-const defaults: Prefs = { lang: 'ar', textSize: 'base', highContrast: false, reduceMotion: false, speechRate: 1, speechPitch: 1, voiceAr: '', voiceEn: '', demoPanel: true };
+const defaults = (): Prefs => ({ ...a11yDefaults(), lang: 'ar', speechRate: 1, speechPitch: 1, voiceAr: '', voiceEn: '', demoPanel: true });
 
 function loadPrefs(): Prefs {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') }; } catch { return defaults; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Record<string, unknown>;
+    // migrate settings saved by earlier versions (textSize / highContrast)
+    if (typeof raw.textSize === 'string' && raw.textScale === undefined) raw.textScale = ({ lg: 110, xl: 125 } as Record<string, number>)[raw.textSize] ?? 100;
+    if (raw.highContrast === true && raw.contrast === undefined) raw.contrast = 'light';
+    delete raw.textSize; delete raw.highContrast;
+    return { ...defaults(), ...(raw as Partial<Prefs>) };
+  } catch { return defaults(); }
 }
 
 interface Ctx {
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
+  /** restore only the accessibility-panel settings (language, voice and demo settings are kept) */
+  resetA11y: () => void;
   t: (ar: string, en: string) => string;
   l: (x: L | undefined) => string;
   announce: (msg: string, assertive?: boolean) => void;
 }
 const PrefsCtx = createContext<Ctx | null>(null);
+
+/** Line-height presets: the site default is already 1.7, so the levels start above it. */
+export const LINE_HEIGHTS = [1.85, 2.1, 2.35] as const;
+
+/**
+ * Reflect the accessibility settings on <html>: classes / data attributes drive the CSS in
+ * index.css; colour filters go on the root element (which keeps position:fixed working).
+ * The panel gets the inverse filter (--a11y-counter) so it stays legible.
+ */
+function applyA11y(h: HTMLElement, p: Prefs) {
+  h.style.fontSize = p.textScale === 100 ? '' : `${p.textScale}%`;
+  h.classList.toggle('hc', p.contrast !== 'off');
+  h.classList.toggle('a11y-dark', p.contrast === 'dark');
+  h.classList.toggle('reduce-motion', p.reduceMotion);
+  h.classList.toggle('motion-ok', !p.reduceMotion && osReducedMotion());
+  h.classList.toggle('a11y-links', p.highlightLinks);
+  h.classList.toggle('a11y-headings', p.highlightHeadings);
+  h.classList.toggle('a11y-noimg', p.hideImages);
+  h.classList.toggle('a11y-cursor', p.bigCursor);
+  h.classList.toggle('a11y-dyslexia', p.dyslexiaFont);
+  const data: Record<string, string | null> = {
+    a11yLh: p.lineHeight ? String(p.lineHeight) : null,
+    a11yLs: p.letterSpacing ? String(p.letterSpacing) : null,
+    a11yWs: p.wordSpacing ? String(p.wordSpacing) : null,
+    a11yAlign: p.align !== 'off' ? p.align : null,
+  };
+  for (const [k, v] of Object.entries(data)) { if (v) h.dataset[k] = v; else delete h.dataset[k]; }
+  if (p.lineHeight) h.style.setProperty('--a11y-lh', String(LINE_HEIGHTS[p.lineHeight - 1])); else h.style.removeProperty('--a11y-lh');
+  const sat = { off: 1, low: 0.5, high: 1.6, gray: 0 }[p.saturation];
+  const f: string[] = [], inv: string[] = [];
+  if (p.contrast === 'dark') { f.push('invert(1)', 'hue-rotate(180deg)'); }
+  if (sat !== 1) f.push(sat === 0 ? 'grayscale(1)' : `saturate(${sat})`);
+  // inverse, in reverse order (grayscale cannot be undone: the panel shows states by fill + text too)
+  if (sat !== 1 && sat !== 0) inv.push(`saturate(${1 / sat})`);
+  if (p.contrast === 'dark') inv.push('hue-rotate(-180deg)', 'invert(1)');
+  h.style.filter = f.join(' ');
+  if (inv.length) h.style.setProperty('--a11y-counter', inv.join(' ')); else h.style.removeProperty('--a11y-counter');
+}
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [prefs, set] = useState<Prefs>(loadPrefs);
@@ -42,10 +120,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     const h = document.documentElement;
     h.lang = prefs.lang;
     h.dir = prefs.lang === 'ar' ? 'rtl' : 'ltr';
-    h.classList.toggle('hc', prefs.highContrast);
-    h.classList.toggle('reduce-motion', prefs.reduceMotion);
-    h.classList.toggle('text-lg-pref', prefs.textSize === 'lg');
-    h.classList.toggle('text-xl-pref', prefs.textSize === 'xl');
+    applyA11y(h, prefs);
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   }, [prefs]);
 
@@ -67,6 +142,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(() => ({
     prefs,
     setPrefs: (p) => set((old) => ({ ...old, ...p })),
+    resetA11y: () => set((old) => ({ ...old, ...a11yDefaults() })),
     t: (ar, en) => (prefs.lang === 'ar' ? ar : en),
     l: (x) => (x ? x[prefs.lang] : ''),
     announce,
@@ -125,4 +201,4 @@ export function useAuth() {
 }
 
 export const homeFor = (role: User['role']) =>
-  role === 'customer' ? '/app' : role === 'regulator' ? '/regulator' : '/org';
+  role === 'customer' ? '/app' : role === 'regulator' || role === 'operations' ? '/regulator' : '/org';

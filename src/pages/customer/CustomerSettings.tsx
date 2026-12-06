@@ -1,4 +1,4 @@
-import { Accessibility, UserRound, Wifi } from 'lucide-react';
+import { PersonStanding, UserRound, Wifi } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { Card, CardHeader, KeyVal, PageHeader } from '../../components/ui';
 import { Toggle } from '../../layouts/Layouts';
@@ -31,20 +31,20 @@ export function CustomerSettings() {
           </div>
         </Card>
         <Card>
-          <CardHeader title={t('إمكانية الوصول', 'Accessibility')} icon={<Accessibility className="size-5" />} sub={t('تُطبَّق فورًا على جميع الصفحات', 'Applied instantly on every page')} />
+          <CardHeader title={t('إمكانية الوصول', 'Accessibility')} icon={<PersonStanding className="size-5" />} sub={t('تُطبَّق فورًا على جميع الصفحات', 'Applied instantly on every page')} />
           <div className="space-y-4 px-5 pb-5">
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">{t('حجم النص', 'Text size')}</legend>
               <div className="grid grid-cols-3 gap-2">
-                {(['base', 'lg', 'xl'] as const).map((s, i) => (
-                  <label key={s} className={cn('flex min-h-12 cursor-pointer items-center justify-center rounded-xl border-2 font-bold', prefs.textSize === s ? 'border-navy bg-navy text-white' : 'border-line')}>
-                    <input type="radio" name="ts" className="sr-only" checked={prefs.textSize === s} onChange={() => setPrefs({ textSize: s })} />
+                {([100, 125, 150] as const).map((s, i) => (
+                  <label key={s} className={cn('flex min-h-12 cursor-pointer items-center justify-center rounded-xl border-2 font-bold', prefs.textScale === s ? 'border-navy bg-navy text-white' : 'border-line')}>
+                    <input type="radio" name="ts" className="sr-only" checked={prefs.textScale === s} onChange={() => setPrefs({ textScale: s })} />
                     <span style={{ fontSize: `${0.95 + i * 0.15}rem` }}>{t(['عادي', 'كبير', 'أكبر'][i], ['Default', 'Large', 'Larger'][i])}</span>
                   </label>
                 ))}
               </div>
             </fieldset>
-            <Toggle label={t('تباين عالٍ', 'High contrast')} hint={t('ألوان أغمق وحدود أوضح', 'Darker colors and clearer borders')} checked={prefs.highContrast} onChange={(v) => setPrefs({ highContrast: v })} />
+            <Toggle label={t('تباين عالٍ', 'High contrast')} hint={t('ألوان أغمق وحدود أوضح', 'Darker colors and clearer borders')} checked={prefs.contrast !== 'off'} onChange={(v) => setPrefs({ contrast: v ? 'light' : 'off' })} />
             <Toggle label={t('تقليل الحركة', 'Reduce motion')} hint={t('إيقاف الحركات غير الضرورية', 'Stop non-essential animation')} checked={prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} />
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">{t('اللغة', 'Language')}</legend>

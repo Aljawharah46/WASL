@@ -1,103 +1,113 @@
-import { useMemo } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Bell, FileText, MessageCircle, Mic, PlayCircle } from 'lucide-react';
+import { ArrowLeft, Bot, FilePlus2, MessageCircle, Mic, X } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
-import { useAppState } from '../../store/store';
-import { Card, CardHeader, EmptyState, LinkButton } from '../../components/ui';
+import { LinkButton, StatusBadge } from '../../components/ui';
 import { Journey } from '../../components/case/CaseParts';
-import { CaseRow } from './CustomerCases';
-import { fmtRelative, cn } from '../../lib/utils';
-import { Symbol } from '../../components/brand/Logo';
+import { useMyCases } from './CustomerCases';
+import { orgName } from '../../services/mock/caseOps';
+import { fmtRelative } from '../../lib/utils';
 import { useNow } from '../../hooks/useNow';
 
+/** Arabic count of active cases with correct number agreement. */
+function activeLabel(n: number) {
+  if (n === 2) return 'لديك حالتان نشطتان';
+  if (n >= 3 && n <= 10) return `لديك ${n} حالات نشطة`;
+  return `لديك ${n} حالة نشطة`;
+}
+
+const DISMISS_KEY = 'wasl.home.draftBannerDismissed';
+
+/**
+ * Customer home — only what the customer needs now (Absher/Najiz/Balady "طلباتي" pattern):
+ * greeting, a slim resume-chat banner, the single most recent active case, and three quick actions.
+ * Notifications live in the header bell; the full case list lives in حالاتي.
+ */
 export function CustomerHome() {
   const { t, l, prefs } = usePrefs();
   const { user } = useAuth();
-  const s = useAppState();
+  const { s, active } = useMyCases();
   useNow(30_000);
-  const mine = useMemo(() => s.cases.filter((c) => c.customerId === user?.id).sort((a, b) => b.lastUpdateAt.localeCompare(a.lastUpdateAt)), [s.cases, user?.id]);
-  const active = mine.filter((c) => c.status !== 'resolved');
-  const previous = mine.filter((c) => c.status === 'resolved');
-  const notes = s.notifications.filter((n) => n.recipient === user?.id).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 4);
   const draft = user ? s.drafts[user.id] : undefined;
-  const inProgress = draft && draft.messages.length > 1;
+  const draftKey = draft ? `${user?.id}:${draft.messages.length}` : '';
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem(DISMISS_KEY) ?? '');
+  const showDraft = !!draft && draft.messages.length > 1 && dismissed !== draftKey;
+  const current = active[0];
   const hour = new Date().getHours();
+  const first = user?.name.split(' ')[0];
+
+  const actions = [
+    { to: '/app/assistant', icon: FilePlus2, label: t('رفع حالة جديدة', 'Raise a new case') },
+    { to: '/app/voice', icon: Mic, label: t('تحدّث صوتيًا', 'Talk by voice') },
+    { to: '/app/assistant', icon: Bot, label: t('مساعد وصل', 'WASL Assistant') },
+  ];
 
   return (
-    <div className="space-y-8">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <p className="text-ink-muted">{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}</p>
-        <h1 className="text-2xl md:text-3xl font-bold text-navy">{t(`أهلًا ${user?.name.split(' ')[0]}`, `Welcome, ${user?.name.split(' ')[0]}`)}</h1>
+        <p className="text-sm text-ink-muted">{hour < 12 ? t('صباح الخير', 'Good morning') : t('مساء الخير', 'Good evening')}</p>
+        <h1 className="text-2xl font-bold text-navy">{t(`أهلًا ${first}`, `Welcome, ${first}`)}</h1>
       </div>
 
-      {/* primary action */}
-      <section aria-labelledby="start-h" className="relative overflow-hidden rounded-[1.5rem] bg-navy p-6 text-white sm:p-8">
-        <div aria-hidden className="absolute -end-10 -top-10 size-52 rounded-full border-[24px] border-white/5" />
-        <div className="relative grid items-center gap-6 md:grid-cols-[1fr_auto]">
-          <div>
-            <h2 id="start-h" className="text-2xl font-bold">{inProgress ? t('لديك محادثة لم تكتمل', 'You have an unfinished conversation') : t('هل تواجه مشكلة في خدمة اتصالات؟', 'Facing a telecom problem?')}</h2>
-            <p className="mt-2 max-w-xl text-sky">{inProgress
-              ? t('تابع من حيث توقفت — يتذكر المساعد كل ما قلته.', 'Continue where you left off — the assistant remembers everything you said.')
-              : t('اشرحها لمساعد وصل بكلماتك، كتابةً أو صوتًا. لا نماذج طويلة ولا مصطلحات تقنية.', 'Explain it to the WASL Assistant in your own words, by text or voice. No long forms, no jargon.')}</p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <LinkButton to={draft?.engine.done ? '/app/review' : '/app/assistant'} size="lg" variant="light" className="!bg-white !text-navy hover:!bg-sky" icon={inProgress ? <PlayCircle className="size-5" aria-hidden /> : <MessageCircle className="size-5" aria-hidden />}>
-                {draft?.engine.done ? t('مراجعة الملخص', 'Review summary') : inProgress ? t('متابعة المحادثة', 'Continue conversation') : t('ابدأ المحادثة مع مساعد وصل', 'Start with the WASL Assistant')}
-              </LinkButton>
-              <LinkButton to="/app/voice" size="lg" variant="light" icon={<Mic className="size-5" aria-hidden />}>{t('تحدّث صوتيًا', 'Talk by voice')}</LinkButton>
+      {showDraft && (
+        <div role="region" aria-label={t('محادثة غير مكتملة', 'Unfinished conversation')}
+          className="flex min-h-16 items-center gap-3 rounded-xl border border-teal/40 bg-teal-50 px-4 py-2">
+          <MessageCircle className="size-5 shrink-0 text-teal-600" aria-hidden />
+          <p className="min-w-0 flex-1 font-semibold text-navy">{t('لديك محادثة لم تكتمل', 'You have an unfinished conversation')}</p>
+          <LinkButton to={draft?.engine.done ? '/app/review' : '/app/assistant'} size="sm">
+            {draft?.engine.done ? t('راجع الملخص', 'Review summary') : t('أكمل المحادثة', 'Continue')}
+          </LinkButton>
+          <button type="button" onClick={() => { sessionStorage.setItem(DISMISS_KEY, draftKey); setDismissed(draftKey); }}
+            aria-label={t('إخفاء التنبيه', 'Dismiss')} className="grid size-11 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-white">
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+      )}
+
+      <section aria-labelledby="current-h">
+        <h2 id="current-h" className="mb-3 text-lg font-bold text-navy">{t('حالتك الحالية', 'Your current case')}</h2>
+        {current ? (
+          <div className="card p-5">
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="ltr-text num text-sm font-bold text-teal-600">{current.id}</span>
+              <span aria-hidden className="text-ink-muted">·</span>
+              <span className="font-bold text-navy">{current.summary.title}</span>
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted">
+              <StatusBadge status={current.status} />
+              <span>{t('الجهة المسؤولة:', 'Responsible:')} <span className="font-semibold text-ink">{l(orgName(s, current.responsibleOrgId))}</span></span>
+              <span>{t('آخر تحديث', 'Updated')} {fmtRelative(current.lastUpdateAt, prefs.lang)}</span>
+            </div>
+            <div className="mt-4"><Journey c={current} /></div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <LinkButton to={`/app/cases/${current.id}`} icon={<ArrowLeft className="size-4 ltr:rotate-180" aria-hidden />}>{t('تابع حالتك', 'Follow your case')}</LinkButton>
+              {active.length > 1 && (
+                <Link to="/app/cases" className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-600 underline-offset-4 hover:underline">
+                  {t(`${activeLabel(active.length)} · عرض الكل`, `You have ${active.length} active cases · View all`)}
+                </Link>
+              )}
             </div>
           </div>
-          <span className="hidden size-28 place-items-center rounded-3xl bg-white p-5 md:grid" aria-hidden><Symbol className="h-full" /></span>
-        </div>
+        ) : (
+          <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
+            <p className="text-ink-muted">{t('لا توجد لديك حالات نشطة حاليًا.', 'You have no active cases right now.')}</p>
+            <Link to="/app/cases" className="text-sm font-semibold text-teal-600 underline-offset-4 hover:underline">{t('عرض حالاتي السابقة', 'See my previous cases')}</Link>
+          </div>
+        )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <section aria-labelledby="active-h">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="active-h" className="text-xl font-bold text-navy">{t('حالاتك النشطة', 'Your active cases')}</h2>
-            <Link to="/app/cases" className="text-sm font-semibold text-teal-600 hover:underline">{t('كل الحالات', 'All cases')}</Link>
-          </div>
-          {active.length ? (
-            <ul className="space-y-4">
-              {active.map((c) => (
-                <li key={c.id} className="card p-4">
-                  <ul><CaseRow c={c} s={s} to={`/app/cases/${c.id}`} /></ul>
-                  <div className="mt-4 px-1"><Journey c={c} /></div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Card><EmptyState icon={<FileText className="size-6" />} title={t('لا توجد حالات نشطة', 'No active cases')}>{t('عند اعتماد ملخص مشكلتك سيظهر جواز الحالة هنا.', 'Once you approve a summary, your Case Passport will appear here.')}</EmptyState></Card>
-          )}
-          {previous.length > 0 && (
-            <div className="mt-6">
-              <h2 className="mb-3 text-lg font-bold text-navy">{t('الحالات السابقة', 'Previous cases')}</h2>
-              <ul className="space-y-3">{previous.slice(0, 3).map((c) => <CaseRow key={c.id} c={c} s={s} to={`/app/cases/${c.id}`} />)}</ul>
-            </div>
-          )}
-        </section>
-        <Card as="section" aria-labelledby="notes-h" className="self-start">
-          <CardHeader id="notes-h" title={t('آخر الإشعارات', 'Latest notifications')} icon={<Bell className="size-5" />}
-            action={<Link to="/app/notifications" className="text-sm font-semibold text-teal-600 hover:underline">{t('الكل', 'All')}</Link>} />
-          <ul className="space-y-2 px-5 pb-5">
-            {notes.map((n) => (
-              <li key={n.id}>
-                <Link to={n.caseId ? `/app/cases/${n.caseId}` : '/app/notifications'} className={cn('flex gap-3 rounded-xl p-3 hover:bg-sky-50', !n.read && 'bg-teal-50')}>
-                  <span aria-hidden className={cn('mt-1.5 size-2.5 shrink-0 rounded-full', n.read ? 'bg-line-strong' : 'bg-teal')} />
-                  <span className="min-w-0">
-                    <span className="block font-bold text-navy">{l(n.title)}{!n.read && <span className="sr-only">{t(' (غير مقروء)', ' (unread)')}</span>}</span>
-                    <span className="block text-sm text-ink-muted">{l(n.body)}</span>
-                    <span className="block text-xs text-ink-muted">{fmtRelative(n.at, prefs.lang)}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-            {!notes.length && <li className="text-sm text-ink-muted">{t('لا توجد إشعارات بعد.', 'No notifications yet.')}</li>}
-          </ul>
-          <div className="border-t border-line px-5 py-3 text-sm">
-            <Link to="/app/settings" className="inline-flex items-center gap-1 font-semibold text-teal-600 hover:underline">{t('تفضيلات إمكانية الوصول', 'Accessibility preferences')}<ArrowLeft className="size-4 ltr:rotate-180" aria-hidden /></Link>
-          </div>
-        </Card>
-      </div>
+      <nav aria-label={t('إجراءات سريعة', 'Quick actions')}>
+        <ul className="grid grid-cols-3 gap-3">
+          {actions.map(({ to, icon: I, label }) => (
+            <li key={label}>
+              <Link to={to} className="flex h-full min-h-24 flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface p-3 text-center text-sm font-semibold text-navy transition-colors hover:border-teal hover:bg-sky-50">
+                <span className="grid size-10 place-items-center rounded-lg bg-sky-50 text-teal-600" aria-hidden><I className="size-5" /></span>
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </div>
   );
 }

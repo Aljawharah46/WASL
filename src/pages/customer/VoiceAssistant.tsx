@@ -175,7 +175,7 @@ export function VoiceAssistant() {
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">{t('تفاعل صوتي كامل يسهّل الاستخدام على كبار السن والمكفوفين', 'Full voice interaction for elderly and blind users')}</p>
-          <h1 className="text-2xl md:text-3xl font-bold text-navy">{t('المساعد الصوتي الذكي', 'Voice assistant')}</h1>
+          <h1 className="type-section font-bold text-navy">{t('المساعد الصوتي الذكي', 'Voice assistant')}</h1>
         </div>
         <Button variant="ghost" size="sm" icon={<RotateCcw className="size-4" aria-hidden />} onClick={() => { endSession(); restart(); setTimeout(ensure, 0); }}>{t('محادثة جديدة', 'New conversation')}</Button>
       </div>

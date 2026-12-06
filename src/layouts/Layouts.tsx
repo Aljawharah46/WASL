@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Accessibility, Bell, Building2, ChevronDown, ClipboardList, FileText, Gauge, Home, Inbox, Languages, LogOut, Menu,
-  MessageCircle, Network, Settings, ShieldCheck, UserRound, X, Mic, ShieldAlert, ListChecks,
+  PersonStanding, Bell, Building2, ChevronDown, ClipboardList, FileText, FlaskConical, Gauge, Home, Inbox, Languages, LogOut,
+  MessageCircle, Network, Settings, ShieldCheck, UserRound, Mic, ShieldAlert, ListChecks,
 } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../app/providers';
 import { useAppState } from '../store/store';
 import { Logo } from '../components/brand/Logo';
 import { Avatar, Badge, IconButton } from '../components/ui';
-import { cn } from '../lib/utils';
+import { useA11yUi } from '../components/a11y/AccessibilityPanel';
+import { services } from '../services';
+import { cn, fmtRelative } from '../lib/utils';
 import type { Role } from '../types';
 import { orgName } from '../services/mock/caseOps';
+import { can, type Perm } from '../lib/permissions';
 
 export function SkipLink() {
   const { t } = usePrefs();
@@ -45,42 +48,6 @@ export function LangToggle({ dark }: { dark?: boolean }) {
   );
 }
 
-export function A11yQuick() {
-  const { prefs, setPrefs, t } = usePrefs();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', h); document.addEventListener('keydown', k);
-    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
-  }, [open]);
-  return (
-    <div className="relative" ref={ref}>
-      <IconButton label={t('إعدادات إمكانية الوصول', 'Accessibility settings')} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Accessibility className="size-5" aria-hidden />
-      </IconButton>
-      {open && (
-        <div className="absolute end-0 top-12 z-50 w-72 rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-raised)]" role="group" aria-label={t('إمكانية الوصول', 'Accessibility')}>
-          <p className="mb-2 text-sm font-bold text-navy">{t('حجم النص', 'Text size')}</p>
-          <div className="mb-4 grid grid-cols-3 gap-1.5">
-            {(['base', 'lg', 'xl'] as const).map((s, i) => (
-              <button key={s} type="button" aria-pressed={prefs.textSize === s} onClick={() => setPrefs({ textSize: s })}
-                className={cn('min-h-11 rounded-lg border font-bold', prefs.textSize === s ? 'border-navy bg-navy text-white' : 'border-line text-navy')}
-                style={{ fontSize: `${0.9 + i * 0.15}rem` }}>
-                {t(['عادي', 'كبير', 'أكبر'][i], ['Default', 'Large', 'Larger'][i])}
-              </button>
-            ))}
-          </div>
-          <Toggle label={t('تباين عالٍ', 'High contrast')} checked={prefs.highContrast} onChange={(v) => setPrefs({ highContrast: v })} />
-          <Toggle label={t('تقليل الحركة', 'Reduce motion')} checked={prefs.reduceMotion} onChange={(v) => setPrefs({ reduceMotion: v })} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function Toggle({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 py-1">
@@ -94,93 +61,29 @@ export function Toggle({ label, checked, onChange, hint }: { label: string; chec
   );
 }
 
-/* --------------------------------------------------------------- Public */
-export function PublicLayout() {
-  const { t } = usePrefs();
-  const { user } = useAuth();
-  const [menu, setMenu] = useState(false);
-  useRouteFocus();
-  const links = [
-    { href: '/#problem', label: t('التحدي', 'The challenge') },
-    { href: '/#how', label: t('كيف يعمل', 'How it works') },
-    { href: '/#value', label: t('القيمة', 'Value') },
-    { href: '/#trust', label: t('الخصوصية', 'Privacy') },
-  ];
-  return (
-    <div className="min-h-dvh flex flex-col">
-      <SkipLink />
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/95 backdrop-blur supports-[backdrop-filter]:bg-canvas/85">
-        <div className="mx-auto flex h-18 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 py-3">
-          <Link to="/" aria-label={t('وصل — الصفحة الرئيسية', 'WASL — home')}><Logo size="md" /></Link>
-          <nav aria-label={t('التنقل الرئيسي', 'Main navigation')} className="hidden lg:block">
-            <ul className="flex items-center gap-1">
-              {links.map((l) => <li key={l.href}><a href={l.href} className="rounded-lg px-3 py-2 font-semibold text-ink hover:text-teal-600">{l.label}</a></li>)}
-            </ul>
-          </nav>
-          <div className="flex items-center gap-1">
-            <A11yQuick />
-            <LangToggle />
-            {user ? (
-              <Link to={homeFor(user.role)} className="hidden sm:inline-flex min-h-11 items-center rounded-xl bg-navy px-4 font-semibold text-white hover:bg-navy-700">{t('لوحتي', 'My portal')}</Link>
-            ) : (
-              <>
-                <Link to="/login" className="hidden sm:inline-flex min-h-11 items-center rounded-xl px-4 font-semibold text-navy hover:bg-sky-50">{t('تسجيل الدخول', 'Sign in')}</Link>
-                <Link to="/register" className="hidden sm:inline-flex min-h-11 items-center rounded-xl bg-navy px-4 font-semibold text-white hover:bg-navy-700">{t('إنشاء حساب', 'Register')}</Link>
-              </>
-            )}
-            <IconButton className="lg:hidden" label={menu ? t('إغلاق القائمة', 'Close menu') : t('فتح القائمة', 'Open menu')} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-              {menu ? <X className="size-6" aria-hidden /> : <Menu className="size-6" aria-hidden />}
-            </IconButton>
-          </div>
-        </div>
-        {menu && (
-          <nav aria-label={t('القائمة', 'Menu')} className="border-t border-line bg-surface px-4 py-3 lg:hidden">
-            <ul className="space-y-1">
-              {links.map((l) => <li key={l.href}><a onClick={() => setMenu(false)} href={l.href} className="block rounded-lg px-3 py-3 font-semibold">{l.label}</a></li>)}
-              <li><Link onClick={() => setMenu(false)} to="/login" className="block rounded-lg px-3 py-3 font-semibold text-teal-600">{t('دخول العملاء', 'Customer sign in')}</Link></li>
-              <li><Link onClick={() => setMenu(false)} to="/org/login" className="block rounded-lg px-3 py-3 font-semibold text-teal-600">{t('بوابة الجهات', 'Organization portal')}</Link></li>
-            </ul>
-          </nav>
-        )}
-      </header>
-      <main id="main" className="flex-1"><Outlet /></main>
-      <footer className="bg-navy-900 text-sky">
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 sm:px-6 py-10 md:grid-cols-3">
-          <div>
-            <Logo variant="light" size="sm" />
-            <p className="mt-3 text-sm leading-relaxed">{t('منظومة واحدة. رحلة متصلة. مسؤولية واضحة.', 'One ecosystem. A connected journey. Clear responsibility.')}</p>
-          </div>
-          <nav aria-label={t('بوابات الدخول', 'Portals')}>
-            <p className="mb-2 font-bold text-white">{t('البوابات', 'Portals')}</p>
-            <ul className="space-y-1.5 text-sm">
-              <li><Link className="hover:text-white underline-offset-4 hover:underline" to="/login">{t('بوابة العملاء', 'Customer portal')}</Link></li>
-              <li><Link className="hover:text-white underline-offset-4 hover:underline" to="/org/login">{t('بوابة مقدمي الخدمة ومنصات الوساطة', 'Providers & mediation platforms')}</Link></li>
-              <li><Link className="hover:text-white underline-offset-4 hover:underline" to="/regulator/login">{t('وصول الجهة المنظمة (مصرّح فقط)', 'Regulator access (authorized only)')}</Link></li>
-            </ul>
-          </nav>
-          <p className="text-sm leading-relaxed">
-            {t('نموذج أولي لهاكاثون. جميع الأسماء والجهات والبيانات خيالية لأغراض العرض، ولا يمثل تكاملًا رسميًا أو اعتمادًا تنظيميًا.',
-              'Hackathon prototype. All names, organizations and data are fictional for demonstration and do not represent official integration or regulatory approval.')}
-          </p>
-        </div>
-      </footer>
-    </div>
-  );
-}
 
 /* --------------------------------------------------------------- Guards */
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user } = useAuth();
   const loc = useLocation();
   if (!user) {
-    const to = roles.includes('regulator') ? '/regulator/login' : roles.includes('customer') ? '/login' : '/org/login';
+    const to = roles.includes('regulator') || roles.includes('operations') ? '/cst-portal' : roles.includes('customer') ? '/login' : '/org/login';
     return <Navigate to={to} replace state={{ from: loc.pathname }} />;
   }
   if (!roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
   return <>{children}</>;
 }
 
+/** Route-level permission guard (hiding a link is never treated as authorization). */
+export function RequirePerm({ perm, children }: { perm: Perm; children: ReactNode }) {
+  const { user } = useAuth();
+  if (!can(user, perm)) return <Navigate to={user ? homeFor(user.role) : '/'} replace />;
+  return <>{children}</>;
+}
+
 /* --------------------------------------------------------------- Portal */
+/** Event that opens the demo control panel (fired from the profile menu). */
+export const DEMO_OPEN = 'wasl:demo-open';
 interface NavItem { to: string; label: string; icon: ReactNode; end?: boolean; badge?: number }
 
 function useUnread(recipients: string[]) {
@@ -190,7 +93,7 @@ function useUnread(recipients: string[]) {
 
 function UserMenu({ dark }: { dark?: boolean }) {
   const { user, logout } = useAuth();
-  const { t, l } = usePrefs();
+  const { t, l, setPrefs } = usePrefs();
   const s = useAppState();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
@@ -205,7 +108,7 @@ function UserMenu({ dark }: { dark?: boolean }) {
   if (!user) return null;
   return (
     <div className="relative" ref={ref}>
-      <button type="button" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}
+      <button type="button" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)} aria-label={t(`قائمة الحساب: ${user.name}`, `Account menu: ${user.name}`)}
         className={cn('flex min-h-11 items-center gap-2 rounded-xl px-2 transition-colors', dark ? 'hover:bg-white/10 text-white' : 'hover:bg-sky-50')}>
         <Avatar name={user.name} className="size-9" />
         <span className="hidden text-start md:block">
@@ -221,6 +124,10 @@ function UserMenu({ dark }: { dark?: boolean }) {
               <Settings className="size-4" aria-hidden />{t('الملف الشخصي والإعدادات', 'Profile & settings')}
             </Link>
           )}
+          <button type="button" onClick={() => { setOpen(false); setPrefs({ demoPanel: true }); window.dispatchEvent(new Event(DEMO_OPEN)); }}
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-high hover:bg-high-bg">
+            <FlaskConical className="size-4" aria-hidden />{t('تحكم العرض التجريبي', 'Demo control')}
+          </button>
           <button type="button" onClick={() => { logout(); nav('/'); }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-critical hover:bg-critical-bg">
             <LogOut className="size-4" aria-hidden />{t('تسجيل الخروج', 'Sign out')}
           </button>
@@ -230,32 +137,107 @@ function UserMenu({ dark }: { dark?: boolean }) {
   );
 }
 
-function PortalShell({ nav, children, label, tone = 'light', bellTo, bellCount, sub }: { nav: NavItem[]; children: ReactNode; label: string; tone?: 'light' | 'dark'; bellTo: string; bellCount: number; sub?: ReactNode }) {
+/** Header accessibility button: opens the full accessibility panel (no floating launcher inside the portals). */
+function A11yHeaderButton() {
+  const { t } = usePrefs();
+  const ui = useA11yUi();
+  return (
+    <IconButton label={t('أدوات إمكانية الوصول', 'Accessibility tools')} aria-haspopup="dialog" aria-expanded={ui.open} onClick={ui.openPanel}>
+      <PersonStanding className="size-5" aria-hidden />
+    </IconButton>
+  );
+}
+
+/** Bell with unread badge and a dropdown of the latest 5 notifications. */
+function NotificationBell({ recipients, base, count, dark }: { recipients: string[]; base: string; count: number; dark?: boolean }) {
+  const { t, l, prefs } = usePrefs();
+  const s = useAppState();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const latest = useMemo(() => services.notifications.forRecipient(s, recipients).slice(0, 5), [s, recipients.join()]); // eslint-disable-line
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus(); } };
+    document.addEventListener('mousedown', h); document.addEventListener('keydown', k);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
+  }, [open]);
+  const go = (to: string, caseId?: string) => { services.cases.markRead(recipients, caseId); setOpen(false); nav(to); };
+  return (
+    <div className="relative" ref={ref}>
+      <button ref={btn} type="button" aria-expanded={open} aria-controls="bell-menu" onClick={() => setOpen((o) => !o)}
+        className={cn('relative inline-flex size-11 items-center justify-center rounded-xl', dark ? 'hover:bg-white/10' : 'text-navy hover:bg-sky-50')}
+        aria-label={count ? t(`الإشعارات، ${count} غير مقروءة`, `Notifications, ${count} unread`) : t('الإشعارات', 'Notifications')}>
+        <Bell className="size-5" aria-hidden />
+        {count > 0 && <span aria-hidden className="absolute top-1 end-1 grid h-5 min-w-5 place-items-center rounded-full bg-critical px-1 text-[11px] font-bold text-white num">{count > 9 ? '9+' : count}</span>}
+      </button>
+      {open && (
+        <div id="bell-menu" className="absolute end-0 top-12 z-50 w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-[var(--shadow-raised)]">
+          <p className="border-b border-line px-4 py-3 font-bold text-navy">{t('الإشعارات', 'Notifications')}</p>
+          {latest.length ? (
+            <ul className="max-h-[min(24rem,60dvh)] divide-y divide-line overflow-y-auto">
+              {latest.map((n) => (
+                <li key={n.id}>
+                  <button type="button" onClick={() => go(n.caseId ? `${base}/cases/${n.caseId}` : `${base}/notifications`, n.caseId)}
+                    className={cn('flex w-full gap-3 px-4 py-3 text-start hover:bg-sky-50', !n.read && 'bg-teal-50/60')}>
+                    <span aria-hidden className={cn('mt-2 size-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-teal')} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-navy">{l(n.title)}{!n.read && <span className="sr-only">{t(' — غير مقروء', ' — unread')}</span>}</span>
+                      <span className="block truncate text-sm text-ink-muted">{l(n.body)}</span>
+                      <span className="block text-xs text-ink-muted">{fmtRelative(n.at, prefs.lang)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="px-4 py-6 text-sm text-ink-muted">{t('لا توجد إشعارات.', 'No notifications.')}</p>}
+          <Link to={`${base}/notifications`} onClick={() => setOpen(false)} className="block border-t border-line px-4 py-3 text-center text-sm font-semibold text-teal-600 hover:bg-sky-50">
+            {t('عرض كل الإشعارات', 'View all notifications')}
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Keeps --portal-head equal to the sticky header height (used by sticky side panels). */
+function useHeaderHeight() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const set = () => document.documentElement.style.setProperty('--portal-head', `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return ref;
+}
+
+function PortalShell({ nav, children, label, tone = 'light', recipients, base, bellCount, sub }: { nav: NavItem[]; children: ReactNode; label: string; tone?: 'light' | 'dark'; recipients: string[]; base: string; bellCount: number; sub?: ReactNode }) {
   const { t } = usePrefs();
   useRouteFocus();
+  const head = useHeaderHeight();
   const dark = tone === 'dark';
   return (
     <div className="min-h-dvh">
       <SkipLink />
-      <header className={cn('sticky top-0 z-40 border-b', dark ? 'border-navy-700 bg-navy text-white' : 'border-line bg-surface')}>
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 py-2.5">
+      <header ref={head} className={cn('sticky top-0 z-40 border-b', dark ? 'border-navy-700 bg-navy text-white' : 'border-line bg-surface')}>
+        <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <Link to={nav[0].to} aria-label={t('الرئيسية', 'Home')}>{dark ? <Logo variant="light" size="sm" /> : <Logo size="sm" />}</Link>
             {sub && <span className={cn('hidden sm:inline-block border-s ps-3 text-sm font-semibold', dark ? 'border-white/20 text-sky' : 'border-line text-ink-muted')}>{sub}</span>}
           </div>
-          <div className={cn('flex items-center gap-0.5', dark && '[&_button]:text-white [&_button:hover]:bg-white/10')}>
-            <A11yQuick />
+          <div className={cn('flex items-center gap-0.5', dark && '[&>button]:text-white [&>div>button]:text-white [&>button:hover]:bg-white/10')}>
+            <A11yHeaderButton />
             <LangToggle dark={dark} />
-            <Link to={bellTo} className={cn('relative inline-flex size-11 items-center justify-center rounded-xl', dark ? 'hover:bg-white/10' : 'text-navy hover:bg-sky-50')}
-              aria-label={bellCount ? t(`الإشعارات، ${bellCount} غير مقروءة`, `Notifications, ${bellCount} unread`) : t('الإشعارات', 'Notifications')}>
-              <Bell className="size-5" aria-hidden />
-              {bellCount > 0 && <span aria-hidden className="absolute top-1.5 end-1.5 grid min-w-5 h-5 place-items-center rounded-full bg-critical px-1 text-[11px] font-bold text-white num">{bellCount}</span>}
-            </Link>
+            <NotificationBell recipients={recipients} base={base} count={bellCount} dark={dark} />
             <UserMenu dark={dark} />
           </div>
         </div>
         <nav aria-label={label} className={cn('border-t', dark ? 'border-navy-700' : 'border-line')}>
-          <ul className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-3 sm:px-5">
+          <ul className="mx-auto flex max-w-[1200px] gap-1 overflow-x-auto px-3 sm:px-5">
             {nav.map((n) => (
               <li key={n.to}>
                 <NavLink to={n.to} end={n.end}
@@ -270,7 +252,7 @@ function PortalShell({ nav, children, label, tone = 'light', bellTo, bellCount, 
           </ul>
         </nav>
       </header>
-      <main id="main" className="mx-auto max-w-7xl px-4 sm:px-6 py-6 sm:py-8 pb-28">{children}</main>
+      <main id="main" className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6">{children}</main>
     </div>
   );
 }
@@ -289,7 +271,7 @@ export function CustomerLayout() {
   ];
   return (
     <RequireRole roles={['customer']}>
-      <PortalShell nav={nav} label={t('تنقل بوابة العميل', 'Customer navigation')} bellTo="/app/notifications" bellCount={unread} sub={t('بوابة العميل', 'Customer portal')}>
+      <PortalShell nav={nav} label={t('تنقل بوابة العميل', 'Customer navigation')} recipients={user ? [user.id] : []} base="/app" bellCount={unread} sub={t('بوابة العميل', 'Customer portal')}>
         <Outlet />
       </PortalShell>
     </RequireRole>
@@ -302,15 +284,14 @@ export function OrgLayout() {
   const s = useAppState();
   const unread = useUnread(user?.orgId ? [user.orgId] : []);
   const isIntermediary = user?.role === 'intermediary';
+  // two items only — notifications live in the header bell
   const nav: NavItem[] = [
-    { to: '/org', end: true, label: t('صندوق الحالات', 'Case inbox'), icon: <Inbox className="size-4" aria-hidden /> },
-    { to: '/org/tasks', label: t('مهام جهتي', 'Our tasks'), icon: <ListChecks className="size-4" aria-hidden /> },
-    { to: '/org/incidents', label: t('الأعطال المشتركة والتوجيه', 'Shared outages & routing'), icon: <Network className="size-4" aria-hidden /> },
-    { to: '/org/notifications', label: t('الإشعارات', 'Notifications'), icon: <Bell className="size-4" aria-hidden />, badge: unread },
+    { to: '/org', end: true, label: t('الحالات', 'Cases'), icon: <Inbox className="size-4" aria-hidden /> },
+    { to: '/org/tasks', label: t('مهام التعاون', 'Collaboration tasks'), icon: <ListChecks className="size-4" aria-hidden /> },
   ];
   return (
     <RequireRole roles={['provider', 'intermediary']}>
-      <PortalShell nav={nav} label={t('تنقل بوابة الجهات', 'Organization navigation')} bellTo="/org/notifications" bellCount={unread}
+      <PortalShell nav={nav} label={t('تنقل بوابة الجهات', 'Organization navigation')} recipients={user?.orgId ? [user.orgId] : []} base="/org" bellCount={unread}
         sub={<span className="inline-flex items-center gap-2">{user?.orgId && l(orgName(s, user.orgId))}<Badge tone={isIntermediary ? 'info' : 'teal'}>{isIntermediary ? t('منصة وساطة', 'Mediation platform') : t('مقدم خدمة', 'Service provider')}</Badge></span>}>
         <Outlet />
       </PortalShell>
@@ -318,22 +299,29 @@ export function OrgLayout() {
   );
 }
 
+/** Oversight & operations portal — shared components, separate permissions for WASL operations and regulatory reviewers. */
 export function RegulatorLayout() {
   const { t } = usePrefs();
-  const unread = useUnread(['regulator']);
+  const { user } = useAuth();
+  const recipients = user?.orgId ? [user.orgId] : [];
+  const unread = useUnread(recipients);
   const s = useAppState();
-  const pending = s.cases.filter((c) => c.escalated && !c.escalationReviewed && c.status !== 'resolved').length;
+  const ops = can(user, 'routing.review');
+  // badge = items this role can act on
+  const pending = ops
+    ? s.cases.filter((c) => c.status !== 'resolved' && (c.reviews ?? []).some((r) => r.status === 'pending')).length
+    : s.cases.filter((c) => c.escalated && !c.escalationReviewed && c.status !== 'resolved').length;
   const nav: NavItem[] = [
     { to: '/regulator', end: true, label: t('نظرة عامة', 'Overview'), icon: <Gauge className="size-4" aria-hidden /> },
-    { to: '/regulator/escalations', label: t('مراجعة التصعيد', 'Escalation review'), icon: <ShieldAlert className="size-4" aria-hidden />, badge: pending },
+    { to: '/regulator/review', label: t('المراجعة والتصعيد', 'Review & escalation'), icon: <ShieldAlert className="size-4" aria-hidden />, badge: pending },
     { to: '/regulator/providers', label: t('أداء الجهات', 'Organization performance'), icon: <Building2 className="size-4" aria-hidden /> },
-    { to: '/regulator/cases', label: t('سجل الحالات', 'Case registry'), icon: <ClipboardList className="size-4" aria-hidden /> },
-    { to: '/regulator/notifications', label: t('الإشعارات', 'Notifications'), icon: <Bell className="size-4" aria-hidden />, badge: unread },
+    { to: '/regulator/cases', label: t('الحالات', 'Cases'), icon: <ClipboardList className="size-4" aria-hidden /> },
+    { to: '/regulator/incidents', label: t('الأعطال المشتركة', 'Shared incidents'), icon: <Network className="size-4" aria-hidden /> },
   ];
   return (
-    <RequireRole roles={['regulator']}>
-      <PortalShell tone="dark" nav={nav} label={t('تنقل لوحة الجهة المنظمة', 'Regulator navigation')} bellTo="/regulator/notifications" bellCount={unread}
-        sub={<span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4" aria-hidden />{t('لوحة الجهة المنظمة', 'Regulator dashboard')}</span>}>
+    <RequireRole roles={['regulator', 'operations']}>
+      <PortalShell tone="dark" nav={nav} label={t('تنقل بوابة الرقابة والتشغيل', 'Oversight & operations navigation')} recipients={recipients} base="/regulator" bellCount={unread}
+        sub={<span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4" aria-hidden />{ops ? t('عمليات وصل — مراجعة الاختصاص', 'WASL operations — routing review') : t('مراجع تنظيمي — الرقابة والتصعيد', 'Regulatory reviewer — oversight & escalation')}</span>}>
         <Outlet />
       </PortalShell>
     </RequireRole>

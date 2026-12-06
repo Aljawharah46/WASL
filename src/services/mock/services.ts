@@ -15,15 +15,17 @@ export const caseService: CaseService = {
     });
     return created;
   },
-  accept: (id, a) => store.update((s) => ops.accept(s, id, a)),
+  // every mutation runs inside store.update: if a rule or permission check throws, nothing is saved
+  accept: (id, a, confirmed) => store.update((s) => ops.accept(s, id, a, confirmed)),
+  reject: (id, a, reason, evidence) => store.update((s) => ops.reject(s, id, a, reason, evidence)),
+  requestScopeReview: (id, a, reason, evidence) => store.update((s) => ops.requestScopeReview(s, id, a, reason, evidence)),
   startProcessing: (id, a) => store.update((s) => ops.startProcessing(s, id, a)),
   addUpdate: (id, a, text, vis) => store.update((s) => ops.addUpdate(s, id, a, text, vis)),
-  createTask: (id, a, t) => store.update((s) => { ops.createTask(s, id, a, t); }),
-  requestCooperation: (id, a, t) => store.update((s) => ops.requestCooperation(s, id, a, t)),
+  requestCollaboration: (id, a, t) => store.update((s) => ops.requestCollaboration(s, id, a, t)),
   updateTask: (id, tid, a, p) => store.update((s) => ops.updateTask(s, id, tid, a, p)),
-  transfer: (id, a, to, r) => store.update((s) => ops.transfer(s, id, a, to, r)),
-  correctRouting: (id, a, to, d, r) => store.update((s) => ops.correctRouting(s, id, a, to, d, r)),
   resolve: (id, a, text) => store.update((s) => ops.resolve(s, id, a, text)),
+  decideReview: (id, rid, a, d) => store.update((s) => ops.decideReview(s, id, rid, a, d)),
+  answerInfoRequest: (id, rid, a, answer) => store.update((s) => ops.answerInfoRequest(s, id, rid, a, answer)),
   regulatorReview: (id, a, note, plan) => store.update((s) => ops.regulatorReview(s, id, a, note, plan)),
   simulateOverdue: (id) => store.update((s) => {
     const c = s.cases.find((x) => x.id === id);
@@ -35,11 +37,16 @@ export const caseService: CaseService = {
     // only write when something would change, to avoid needless re-renders/storage writes
     const s = store.get();
     const now = Date.now();
-    const needs = s.cases.some((c) => c.status !== 'resolved' && ((!c.overdue && new Date(c.deadline).getTime() < now) ||
-      (!c.overdue && new Date(c.deadline).getTime() - now < (new Date(c.deadline).getTime() - new Date(c.transfers.at(-1)?.at ?? c.createdAt).getTime()) * s.settings.warnAtFraction &&
-        !s.events.some((e) => e.caseId === c.id && e.type === 'deadline_warning' && new Date(e.at).getTime() > new Date(c.transfers.at(-1)?.at ?? c.createdAt).getTime()))));
+    const needs = s.cases.some((c) => {
+      if (c.status === 'resolved' || c.overdue) return false;
+      const dl = new Date(c.deadline).getTime(), start = new Date(c.createdAt).getTime();
+      if (dl < now) return true;
+      return dl - now < (dl - start) * s.settings.warnAtFraction && !s.events.some((e) => e.caseId === c.id && e.type === 'deadline_warning' && new Date(e.at).getTime() > start);
+    });
     if (needs) store.update((d) => ops.runDeadlineCheck(d));
   },
+  customerAddInfo: (id, a, text) => store.update((s) => ops.customerAddInfo(s, id, a, text)),
+  rateResolution: (id, a, score, comment) => store.update((s) => ops.rateResolution(s, id, a, score, comment)),
   markRead: (recipients, caseId) => store.update((s) => {
     for (const n of s.notifications) if (recipients.includes(n.recipient) && (!caseId || n.caseId === caseId)) n.read = true;
   }),

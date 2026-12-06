@@ -12,15 +12,15 @@ type Size = 'sm' | 'md' | 'lg';
 const vCls: Record<Variant, string> = {
   primary: 'bg-navy text-white hover:bg-navy-700 active:bg-navy-900',
   secondary: 'bg-teal-600 text-white hover:bg-teal-700',
-  outline: 'border-2 border-navy text-navy bg-surface hover:bg-sky-50',
+  outline: 'border border-navy text-navy bg-surface hover:bg-sky-50',
   ghost: 'text-navy hover:bg-sky-50',
   danger: 'bg-critical text-white hover:brightness-95',
   light: 'bg-white/10 text-white border border-white/25 hover:bg-white/20',
 };
 const sCls: Record<Size, string> = {
   sm: 'min-h-10 px-3.5 text-sm gap-1.5 rounded-lg',
-  md: 'min-h-12 px-5 text-base gap-2 rounded-xl',
-  lg: 'min-h-14 px-7 text-lg gap-2.5 rounded-2xl',
+  md: 'min-h-12 px-5 text-base gap-2 rounded-lg',
+  lg: 'min-h-14 px-7 text-lg gap-2.5 rounded-lg',
 };
 export const btnCls = (variant: Variant = 'primary', size: Size = 'md', extra?: string) =>
   cn('inline-flex items-center justify-center font-semibold transition-colors duration-200 disabled:opacity-55 select-none text-center max-w-full sm:whitespace-nowrap', vCls[variant], sCls[size], extra);
@@ -186,7 +186,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open]);
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby={titleId}
-      className={cn('m-auto w-[calc(100%-2rem)] rounded-2xl bg-surface p-0 shadow-[var(--shadow-raised)] backdrop:backdrop-blur-[1px]', wide ? 'max-w-2xl' : 'max-w-lg')}>
+      className={cn('m-auto w-[calc(100%-2rem)] rounded-2xl bg-surface p-0 shadow-[var(--shadow-raised)]', wide ? 'max-w-2xl' : 'max-w-lg')}>
       {open && (
         <div className="flex max-h-[85vh] flex-col">
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
@@ -233,7 +233,7 @@ export function PageHeader({ eyebrow, title, sub, actions }: { eyebrow?: ReactNo
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow && <p className="eyebrow mb-1">{eyebrow}</p>}
-        <h1 className="text-2xl md:text-3xl font-bold text-navy">{title}</h1>
+        <h1 className="type-section font-bold text-navy">{title}</h1>
         {sub && <p className="mt-1.5 text-ink-muted max-w-2xl">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}

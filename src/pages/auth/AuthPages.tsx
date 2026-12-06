@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, KeyRound, LogIn, ShieldCheck, UserPlus, UserRound } from 'lucide-react';
+import { Building2, LogIn, UserPlus, UserRound } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../../app/providers';
 import { Alert, Button, Field, Select } from '../../components/ui';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../data/orgs';
@@ -14,7 +14,7 @@ function AuthFrame({ icon, title, sub, children, aside, tone = 'light' }: { icon
     <div className="mx-auto grid max-w-5xl gap-6 px-4 sm:px-6 py-10 md:py-16 lg:grid-cols-[1fr_20rem]">
       <div className="card p-6 sm:p-8">
         <span className={cn('grid size-12 place-items-center rounded-2xl', tone === 'dark' ? 'bg-navy text-white' : 'bg-teal-50 text-teal-600')} aria-hidden>{icon}</span>
-        <h1 className="mt-4 text-2xl sm:text-3xl font-bold text-navy">{title}</h1>
+        <h1 className="type-section mt-4 font-bold text-navy">{title}</h1>
         <p className="mt-1.5 text-ink-muted">{sub}</p>
         <div className="mt-6">{children}</div>
       </div>
@@ -102,7 +102,6 @@ export function CustomerLogin() {
           <p className="font-bold text-navy">{t('لست عميلًا؟', 'Not a customer?')}</p>
           <ul className="mt-2 space-y-1.5">
             <li><Link to="/org/login" className="font-semibold text-teal-600 underline-offset-4 hover:underline">{t('بوابة مقدمي الخدمة ومنصات الوساطة', 'Providers & mediation portal')}</Link></li>
-            <li><Link to="/regulator/login" className="font-semibold text-teal-600 underline-offset-4 hover:underline">{t('وصول الجهة المنظمة', 'Regulator access')}</Link></li>
           </ul>
         </div>
       </>}>
@@ -143,13 +142,16 @@ export function Register() {
   };
   return (
     <AuthFrame icon={<UserPlus className="size-6" />} title={t('إنشاء حساب عميل', 'Create a customer account')} sub={t('حساب واحد لمتابعة جميع حالاتك مع مختلف الجهات.', 'One account to track all your cases across organizations.')}
-      aside={<Alert tone="warning" title={t('نموذج أولي', 'Prototype')}>{t('لا تستخدم بيانات أو كلمات مرور حقيقية. تُحفظ البيانات في متصفحك فقط لأغراض العرض.', 'Do not use real data or passwords. Data is stored in your browser only, for demonstration.')}</Alert>}>
+      aside={<Alert tone="warning" title={t('نموذج أولي — ليس نظام تسجيل دخول آمنًا', 'Prototype — not a secure sign-in system')}>
+        <p>{t('استخدم اسمًا وبريدًا إلكترونيًا وهميين، وكلمة مرور تجريبية فقط. لا تُدخل أبدًا كلمة المرور الحقيقية التي تستخدمها في أي حساب آخر.', 'Use a fictional name and email and a demo password only. Never enter a real password you use for any other account.')}</p>
+        <p className="mt-1.5">{t('تُحفظ البيانات وكلمة المرور دون تشفير في متصفحك فقط لأغراض العرض، وهذه المصادقة ليست حماية فعلية لبيئة إنتاج.', 'Data and the password are stored unencrypted in your browser only, for demonstration. This authentication is not real production security.')}</p>
+      </Alert>}>
       <form onSubmit={submit} noValidate className="space-y-4">
         {error && <Alert tone="critical">{error}</Alert>}
         <Field label={t('الاسم الكامل', 'Full name')} autoComplete="name" value={f.name} onChange={set('name')} error={errs.name} required />
         <Field label={t('البريد الإلكتروني', 'Email')} type="email" dir="ltr" autoComplete="email" value={f.email} onChange={set('email')} error={errs.email} required />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('كلمة المرور', 'Password')} type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={set('password')} error={errs.password} hint={t('8 أحرف على الأقل', 'At least 8 characters')} required />
+          <Field label={t('كلمة المرور', 'Password')} type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={set('password')} error={errs.password} hint={t('كلمة مرور تجريبية — 8 أحرف على الأقل، وليست كلمتك الحقيقية', 'Demo password — at least 8 characters, not your real one')} required />
           <Field label={t('تأكيد كلمة المرور', 'Confirm password')} type="password" dir="ltr" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} error={errs.confirm} required />
         </div>
         <Select label={t('المدينة', 'City')} value={f.region} onChange={set('region')}>
@@ -183,21 +185,6 @@ export function OrgLogin() {
         { email: 'care@madar.demo', label: t('سلطان — مدار نت', 'Sultan — Madar Net') },
       ]} />}>
       <LoginForm form={form} cta={t('دخول الموظف', 'Staff sign in')} />
-    </AuthFrame>
-  );
-}
-
-export function RegulatorLogin() {
-  const { t } = usePrefs();
-  const form = useLoginForm(['regulator']);
-  return (
-    <AuthFrame tone="dark" icon={<ShieldCheck className="size-6" />} title={t('وصول الجهة المنظمة', 'Regulatory authority access')} sub={t('وصول مصرّح فقط — لا يوجد تسجيل عام لهذه البوابة.', 'Authorized access only — there is no public registration for this portal.')}
-      aside={<>
-        <DemoAccounts onPick={(e) => { form.setEmail(e); form.setPassword(DEMO_PASSWORD); }} accounts={[{ email: DEMO_ACCOUNTS.regulator, label: t('م. هند — مراقبة الالتزام', 'Eng. Hind — compliance monitoring') }]} />
-        <Alert tone="info" title={t('ملاحظة', 'Note')}>{t('الجهة المنظمة في هذا العرض جهة إشراف مقترحة، ولا يمثل العرض اعتمادًا أو تكاملًا رسميًا.', 'The regulator here is a proposed supervisory role; this demo does not represent official approval or integration.')}</Alert>
-      </>}>
-      <div className="mb-4 flex items-center gap-2 rounded-xl bg-sky-50 p-3 text-sm text-navy"><KeyRound className="size-4" aria-hidden />{t('في الإنتاج: دخول موحّد وتحقق متعدد العوامل.', 'In production: SSO and multi-factor authentication.')}</div>
-      <LoginForm form={form} cta={t('دخول مصرّح', 'Authorized sign in')} />
     </AuthFrame>
   );
 }

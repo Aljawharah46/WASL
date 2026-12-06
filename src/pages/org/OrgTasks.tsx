@@ -1,50 +1,74 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ListChecks } from 'lucide-react';
+import { ArrowLeft, ListChecks } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
-import { Badge, Card, EmptyState, PageHeader } from '../../components/ui';
+import { Badge, Card, EmptyState, PageHeader, Tabs } from '../../components/ui';
 import { TASK_STATUSES } from '../../lib/labels';
-import { deptName, orgName } from '../../services/mock/caseOps';
-import { fmtRemaining } from '../../lib/utils';
+import { orgName } from '../../services/mock/caseOps';
+import { fmtDateTime, fmtRemaining } from '../../lib/utils';
 import { useNow } from '../../hooks/useNow';
+import type { CaseRecord, CaseTask } from '../../types';
 
+type TabId = 'incoming' | 'outgoing' | 'done';
+
+/** Collaboration tasks between organizations. Collaboration never transfers case ownership. */
 export function OrgTasks() {
   const { t, l, prefs } = usePrefs();
   const { user } = useAuth();
   const s = useAppState();
   const now = useNow(30_000);
-  const rows = s.cases.flatMap((c) => c.tasks.filter((x) => x.orgId === user?.orgId).map((tk) => ({ c, tk })))
-    .sort((a, b) => Number(a.tk.status === 'done') - Number(b.tk.status === 'done') || a.tk.deadline.localeCompare(b.tk.deadline));
+  const me = user?.orgId;
+  const [tab, setTab] = useState<TabId>('incoming');
+  const rows = s.cases.flatMap((c) => c.tasks.map((tk) => ({ c, tk })));
+  // incoming: asked of my organization (incl. legacy internal tasks still open for us)
+  const incoming = rows.filter(({ tk }) => tk.orgId === me && tk.status !== 'done' && (tk.kind === 'internal' || tk.createdByOrgId !== me));
+  const outgoing = rows.filter(({ tk }) => tk.kind === 'cooperation' && tk.createdByOrgId === me && tk.orgId !== me && tk.status !== 'done');
+  const done = rows.filter(({ tk }) => tk.status === 'done' && (tk.orgId === me || tk.createdByOrgId === me));
+  const groups: Record<TabId, { c: CaseRecord; tk: CaseTask }[]> = { incoming, outgoing, done };
+  const list = [...groups[tab]].sort((a, b) => (tab === 'done' ? (b.tk.completedAt ?? b.tk.createdAt).localeCompare(a.tk.completedAt ?? a.tk.createdAt) : a.tk.deadline.localeCompare(b.tk.deadline)));
+
+  const counterpart = (tk: CaseTask) => {
+    if (tk.routingPending) return t('بانتظار تحديد الجهة من فريق عمليات وصل', 'Awaiting WASL operations to set the organization');
+    if (tk.kind === 'internal') return t('مهمة داخلية سابقة', 'Legacy internal task');
+    return tk.orgId === me ? `${t('من ', 'From ')}${l(orgName(s, tk.createdByOrgId))}` : `${t('إلى ', 'To ')}${l(orgName(s, tk.orgId))}`;
+  };
+
   return (
     <div>
-      <PageHeader title={t('مهام جهتي', 'Our tasks')} sub={t('مهام داخلية ومهام تنسيق طلبتها جهات أخرى — كل مهمة مرتبطة بجواز حالتها.', 'Internal tasks and coordination tasks requested by other organizations — each linked to its Case Passport.')} />
-      <Card>
-        {!rows.length ? <EmptyState icon={<ListChecks className="size-6" />} title={t('لا توجد مهام', 'No tasks')} /> : (
-          <ul className="divide-y divide-line">
-            {rows.map(({ c, tk }) => {
-              const d = deptName(s, tk.orgId, tk.departmentId);
-              const late = tk.status !== 'done' && new Date(tk.deadline).getTime() < now;
-              return (
-                <li key={tk.id}>
-                  <Link to={`/org/cases/${c.id}`} className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 hover:bg-sky-50">
-                    <div className="min-w-0">
-                      <p className="font-bold text-navy">{tk.action}</p>
-                      <p className="text-sm text-ink-muted">
-                        <span className="ltr-text num text-teal-600">{c.id}</span> · {c.summary.title}{d && ` · ${l(d)}`}
-                        {tk.kind === 'cooperation' && tk.createdByOrgId !== user?.orgId && <> · {t('طلب من ', 'Requested by ')}{l(orgName(s, tk.createdByOrgId))}</>}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {tk.kind === 'cooperation' && <Badge tone="info">{t('تنسيق', 'Coordination')}</Badge>}
-                      <Badge tone={tk.status === 'done' ? 'success' : tk.status === 'in_progress' ? 'navy' : 'neutral'}>{l(TASK_STATUSES[tk.status])}</Badge>
-                      {tk.status !== 'done' && <Badge tone={late ? 'critical' : 'neutral'}>{fmtRemaining(tk.deadline, prefs.lang, now)}</Badge>}
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <PageHeader title={t('مهام التعاون', 'Collaboration tasks')} sub={t('طلبات المساعدة بين الجهات، كل منها مرتبط بجواز حالته. التعاون لا ينقل ملكية الحالة.', 'Help requests between organizations, each linked to its Case Passport. Collaboration never transfers case ownership.')} />
+      <Card className="p-4">
+        <Tabs label={t('مهام التعاون', 'Collaboration tasks')} value={tab} onChange={setTab} items={[
+          { id: 'incoming', label: t('الواردة', 'Incoming'), count: incoming.length },
+          { id: 'outgoing', label: t('الصادرة', 'Outgoing'), count: outgoing.length },
+          { id: 'done', label: t('المكتملة', 'Completed'), count: done.length },
+        ]} />
+        <div role="tabpanel" className="mt-4">
+          {!list.length ? <EmptyState icon={<ListChecks className="size-6" />} title={t('لا توجد مهام', 'No tasks')} /> : (
+            <ul className="divide-y divide-line rounded-xl border border-line">
+              {list.map(({ c, tk }) => {
+                const late = tk.status !== 'done' && new Date(tk.deadline).getTime() < now;
+                return (
+                  <li key={tk.id}>
+                    <Link to={`/org/cases/${c.id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 hover:bg-sky-50">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-navy">{tk.action}</p>
+                        <p className="text-sm text-ink-muted"><span className="ltr-text num font-semibold text-teal-600">{c.id}</span> · {counterpart(tk)}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={tk.status === 'done' ? 'success' : tk.status === 'in_progress' ? 'navy' : 'info'}>{l(TASK_STATUSES[tk.status])}</Badge>
+                        {tk.status !== 'done'
+                          ? <Badge tone={late ? 'critical' : 'neutral'}><span className="sr-only">{t('المهلة: ', 'Deadline: ')}</span>{fmtRemaining(tk.deadline, prefs.lang, now)}</Badge>
+                          : tk.completedAt && <span className="text-xs text-ink-muted num">{fmtDateTime(tk.completedAt, prefs.lang)}</span>}
+                        <ArrowLeft className="size-4 text-ink-muted ltr:rotate-180" aria-hidden />
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </Card>
     </div>
   );

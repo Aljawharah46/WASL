@@ -10,6 +10,7 @@ import { REGIONS, SERVICES } from '../../lib/labels';
 import { useAppState } from '../../store/store';
 import type { CaseSummary, Region, ServiceType } from '../../types';
 import { cn } from '../../lib/utils';
+import { Hint, HINTS } from '../../components/a11y/Hint';
 
 export function SummaryReview() {
   const { t, l, announce } = usePrefs();
@@ -77,7 +78,7 @@ export function SummaryReview() {
   return (
     <div className="mx-auto max-w-4xl">
       <p className="eyebrow">{t('الخطوة ٢ — المراجعة والاعتماد', 'Step 2 — Review & approval')}</p>
-      <h1 className="text-2xl md:text-3xl font-bold text-navy">{t('راجع ملخص مشكلتك واعتمده', 'Review and approve your problem summary')}</h1>
+      <h1 className="type-section font-bold text-navy">{t('راجع ملخص مشكلتك واعتمده', 'Review and approve your problem summary')}</h1>
       <p className="mt-1.5 max-w-2xl text-ink-muted">{t('هذا ما فهمه المساعد من محادثتك. صحّح أي معلومة غير دقيقة، ثم اعتمد الملخص. لن تُنشأ الحالة قبل اعتمادك.', 'This is what the assistant understood. Correct anything inaccurate, then approve. No case is created before your approval.')}</p>
 
       <ol className="my-6 flex flex-wrap items-center gap-2 text-sm" aria-label={t('خطوات الاعتماد', 'Approval steps')}>
@@ -153,7 +154,7 @@ export function SummaryReview() {
             </Button>
             <LinkButton to="/app/assistant" variant="ghost" icon={<MessageCircle className="size-4" aria-hidden />}>{t('العودة إلى المحادثة', 'Back to conversation')}</LinkButton>
           </div>
-          <Button size="lg" onClick={approve} loading={busy} disabled={editing} icon={<CheckCircle2 className="size-5" aria-hidden />}>{t('اعتماد الملخص', 'Approve summary')}</Button>
+          <Hint hint={HINTS.approve}><Button size="lg" onClick={approve} loading={busy} disabled={editing} icon={<CheckCircle2 className="size-5" aria-hidden />}>{t('اعتماد الملخص', 'Approve summary')}</Button></Hint>
         </div>
       </section>
       {!services.voice.synthesisSupported() && <Alert tone="info" className="mt-3">{t('الاستماع للملخص غير مدعوم في هذا المتصفح.', 'Listening to the summary is not supported in this browser.')}</Alert>}

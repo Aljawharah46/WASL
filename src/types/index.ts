@@ -4,8 +4,9 @@ export type Lang = 'ar' | 'en';
 /** Bilingual text used for system-generated content (events, notifications). */
 export interface L { ar: string; en: string }
 
-export type Role = 'customer' | 'provider' | 'intermediary' | 'regulator';
-export type OrgType = 'provider' | 'intermediary' | 'regulator';
+/** operations = WASL operations staff (routing review); regulator = regulatory reviewer (oversight & escalation). */
+export type Role = 'customer' | 'provider' | 'intermediary' | 'operations' | 'regulator';
+export type OrgType = 'provider' | 'intermediary' | 'operations' | 'regulator';
 export type Priority = 'normal' | 'high' | 'critical';
 export type Region = 'riyadh' | 'jeddah' | 'dammam' | 'makkah' | 'madinah' | 'other';
 export type ServiceType = 'home_internet' | 'mobile_network' | 'billing' | 'other';
@@ -39,6 +40,10 @@ export interface User {
   orgId?: string;
   title?: L;
   phoneMasked?: string;
+  /** Demo only (fictional): shown masked on the Case Passport. */
+  fullName?: string;
+  phone?: string;
+  nationalId?: string;
   region?: Region;
   services?: { type: ServiceType; providerId: string; label: L }[];
 }
@@ -81,6 +86,13 @@ export interface CaseTask {
   createdByOrgId: string;
   kind: 'internal' | 'cooperation';
   updates: TaskUpdate[];
+  /** Mandatory tasks must be completed before processing can be completed. Missing = mandatory (legacy records). */
+  mandatory?: boolean;
+  /** Why the collaboration is needed (cooperation tasks). */
+  reason?: string;
+  /** Set while WASL operations decide which organization should receive a collaboration request. */
+  routingPending?: boolean;
+  completedAt?: string;
 }
 
 export interface Transfer {
@@ -97,6 +109,59 @@ export interface RoutingDecision {
   suggestedDepartmentId?: string;
   rules: L[];
   corrected?: { at: string; by: string; reason: string; fromOrgId: string; fromDepartmentId?: string };
+}
+
+/** Central routing recommendation (rule-based simulation — not an AI model). */
+export interface RoutingRecommendation {
+  orgId?: string;
+  departmentId?: string;
+  /** true only when the rules support a reliable, unambiguous decision */
+  confident: boolean;
+  rules: L[];
+}
+
+export type ReviewKind =
+  | 'unclear'        // responsible organization could not be determined
+  | 'rejection'      // assigned organization rejected the case
+  | 'scope_review'   // accepted case, organization asks to review its scope
+  | 'loop'           // repeated rejection / circular routing
+  | 'dispute'        // responsibility dispute after a retained decision
+  | 'collaboration'; // collaboration request whose target organization is unclear
+
+export interface ReviewDecision {
+  at: string;
+  by: string;
+  outcome: 'auto' | 'approve' | 'other' | 'retain' | 'info';
+  orgId?: string;
+  justification: string;
+}
+
+/** A routing review record. Records are never deleted; at most one per case is pending. */
+export interface RoutingReview {
+  id: string;
+  kind: ReviewKind;
+  status: 'pending' | 'decided';
+  openedAt: string;
+  openedBy: string;
+  /** organization that rejected / asked for review (if any) */
+  fromOrgId?: string;
+  reason: string;
+  evidence?: string;
+  /** collaboration review: the task awaiting a target organization */
+  taskId?: string;
+  recommendation: RoutingRecommendation;
+  infoRequests: { at: string; by: string; question: string; answer?: string; answeredAt?: string; answeredBy?: string }[];
+  decisions: ReviewDecision[];
+}
+
+/** A proposed new owner. The current accountable owner does not change until the receiver accepts. */
+export interface PendingTransfer {
+  toOrgId: string;
+  departmentId?: string;
+  at: string;
+  by: string;
+  reason: string;
+  reviewId?: string;
 }
 
 export interface PriorityAssessment {
@@ -132,8 +197,14 @@ export interface CaseRecord {
   lastUpdateAt: string;
   acceptedAt?: string;
   resolution?: { at: string; by: string; orgId: string; text: string };
+  /** Customer's rating of the resolution (1–5). */
+  rating?: { score: number; comment?: string; at: string };
   /** Number of times the customer had to describe the problem (WASL target: 1). */
   descriptions: number;
+  /** Routing reviews (rejections, scope reviews, unclear routing). Missing on legacy records = none. */
+  reviews?: RoutingReview[];
+  /** Proposed destination awaiting the receiving organization's acceptance. */
+  pendingTransfer?: PendingTransfer;
 }
 
 export type EventType =
@@ -157,7 +228,15 @@ export type EventType =
   | 'overdue'
   | 'escalated'
   | 'regulator_reviewed'
-  | 'resolved';
+  | 'resolved'
+  | 'rejected'
+  | 'scope_review_requested'
+  | 'routing_review_opened'
+  | 'routing_decision'
+  | 'reassignment_proposed'
+  | 'reassignment_declined'
+  | 'info_requested'
+  | 'info_provided';
 
 /** Append-only event history (never edited or deleted, except by full demo reset). */
 export interface CaseEvent {
@@ -177,7 +256,7 @@ export interface Notification {
   id: string;
   caseId?: string;
   at: string;
-  /** user id, org id, or 'regulator' */
+  /** user id or org id ('wasl-ops' for WASL operations, 'regulator' for regulatory reviewers) */
   recipient: string;
   title: L;
   body: L;

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
-  ArrowLeftRight, BadgeCheck, Bell, Building2, CheckCircle2, ClipboardList, FileCheck2, Flag, GitBranch, Link2,
-  MessageSquareText, Play, ShieldAlert, Sparkles, TimerOff, TriangleAlert, Wrench,
+  ArrowLeftRight, BadgeCheck, Bell, Building2, CheckCircle2, ChevronDown, ClipboardList, FileCheck2, Flag, GitBranch, HelpCircle, Link2, Lock,
+  MessageSquareText, Play, Scale, ShieldAlert, Sparkles, TimerOff, TriangleAlert, UserRound, Wrench, XCircle,
 } from 'lucide-react';
 import type { AppState, CaseEvent, CaseRecord, EventType } from '../../types';
 import { usePrefs } from '../../app/providers';
@@ -9,7 +9,9 @@ import { cn, fmtDateTime, fmtRemaining } from '../../lib/utils';
 import { REGIONS, SERVICES, TASK_STATUSES } from '../../lib/labels';
 import { Badge, DeadlineChip, KeyVal, PriorityBadge, StatusBadge } from '../ui';
 import { Symbol } from '../brand/Logo';
+import { HintTerm, HINTS } from '../a11y/Hint';
 import { orgName, deptName } from '../../services/mock/caseOps';
+import { pendingReview } from '../../lib/permissions';
 import { ORGS } from '../../data/orgs';
 
 const EV_ICON: Record<EventType, typeof Bell> = {
@@ -18,23 +20,28 @@ const EV_ICON: Record<EventType, typeof Bell> = {
   task_created: ClipboardList, task_updated: ClipboardList, task_completed: CheckCircle2, cooperation_requested: Link2,
   transferred: ArrowLeftRight, routing_corrected: Sparkles, deadline_warning: TriangleAlert, overdue: TimerOff,
   escalated: ShieldAlert, regulator_reviewed: ShieldAlert, resolved: CheckCircle2,
+  rejected: XCircle, scope_review_requested: Scale, routing_review_opened: Scale, routing_decision: Scale,
+  reassignment_proposed: ArrowLeftRight, reassignment_declined: XCircle, info_requested: HelpCircle, info_provided: MessageSquareText,
 };
 const EV_TONE: Partial<Record<EventType, string>> = {
   overdue: 'bg-critical text-white', escalated: 'bg-critical text-white', deadline_warning: 'bg-high text-white',
   resolved: 'bg-success text-white', task_completed: 'bg-success text-white', transferred: 'bg-teal-600 text-white',
   passport_created: 'bg-navy text-white', regulator_reviewed: 'bg-navy text-white',
+  rejected: 'bg-high text-white', routing_decision: 'bg-navy text-white',
 };
 
 /** Append-only event history, rendered as an ordered list (screen-reader friendly). */
-export function Timeline({ events, state, compact }: { events: CaseEvent[]; state: AppState; compact?: boolean }) {
+export function Timeline({ events, state, compact, newestFirst, limit }: { events: CaseEvent[]; state: AppState; compact?: boolean; newestFirst?: boolean; limit?: number }) {
   const { l, prefs, t } = usePrefs();
-  const sorted = [...events].sort((a, b) => a.at.localeCompare(b.at));
+  const all = [...events].sort((a, b) => (newestFirst ? b.at.localeCompare(a.at) : a.at.localeCompare(b.at)));
+  const sorted = limit ? all.slice(0, limit) : all;
   if (!sorted.length) return <p className="text-sm text-ink-muted">{t('لا توجد أحداث بعد.', 'No events yet.')}</p>;
   return (
     <ol className="relative space-y-0">
       {sorted.map((e, i) => {
         const Icon = EV_ICON[e.type] ?? Bell;
         const last = i === sorted.length - 1;
+        const latest = newestFirst ? i === 0 : last;
         return (
           <li key={e.id} className="relative flex gap-3 pb-5 last:pb-0">
             {!last && <span aria-hidden className="absolute top-9 bottom-0 start-[17px] w-px bg-line" />}
@@ -42,7 +49,7 @@ export function Timeline({ events, state, compact }: { events: CaseEvent[]; stat
               <Icon className="size-4" />
             </span>
             <div className="min-w-0 pt-1">
-              <p className={cn('text-[0.95rem] leading-snug', last ? 'font-bold text-navy' : 'text-ink')}>{l(e.message)}</p>
+              <p className={cn('text-[0.95rem] leading-snug', latest ? 'font-bold text-navy' : 'text-ink')}>{l(e.message)}</p>
               <p className="mt-0.5 text-xs text-ink-muted">
                 <time dateTime={e.at}>{fmtDateTime(e.at, prefs.lang)}</time>
                 {!compact && <> · {e.actorRole === 'system' ? t('وصل (آلي)', 'WASL (automatic)') : e.actorOrgId ? `${e.actorName} — ${l(orgName(state, e.actorOrgId))}` : e.actorName}</>}
@@ -86,42 +93,155 @@ export function Journey({ c }: { c: CaseRecord }) {
   );
 }
 
-/** Digital Case Passport header card (presentation slide 9). */
-export function PassportCard({ c, state, children }: { c: CaseRecord; state: AppState; children?: ReactNode }) {
+/** Status shown to staff: the case status, refined by any routing review in progress. */
+export function CaseStatusBadge({ c, viewerOrgId }: { c: CaseRecord; viewerOrgId?: string }) {
+  const { t } = usePrefs();
+  if (c.status !== 'resolved' && c.pendingTransfer && viewerOrgId && c.pendingTransfer.toOrgId === viewerOrgId) return <Badge tone="info" icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>{t('جديدة — بانتظار قبولكم', 'New — awaiting your acceptance')}</Badge>;
+  if (c.status !== 'resolved' && c.pendingTransfer) return <Badge tone="info" icon={<ArrowLeftRight className="size-3.5" aria-hidden />}>{t('بانتظار قبول الجهة المقترحة', 'Awaiting proposed organization')}</Badge>;
+  if (c.status !== 'resolved' && pendingReview(c)) return <Badge tone="high" icon={<Scale className="size-3.5" aria-hidden />}>{t('بانتظار مراجعة الاختصاص', 'Awaiting routing review')}</Badge>;
+  return <StatusBadge status={c.status} />;
+}
+
+/** Compact Digital Case Passport (navy) — the single place for status, owner, deadline and required action. */
+export function PassportCard({ c, state, children, viewerOrgId }: { c: CaseRecord; state: AppState; children?: ReactNode; viewerOrgId?: string }) {
   const { l, t, prefs } = usePrefs();
   const dept = deptName(state, c.responsibleOrgId, c.departmentId);
+  const active = c.status !== 'resolved';
   return (
     <section aria-label={t('جواز الحالة', 'Case Passport')} className="relative overflow-hidden rounded-[1.25rem] bg-navy text-white">
-      <div aria-hidden className="pointer-events-none absolute -end-16 -top-20 size-64 rounded-full border-[28px] border-white/5" />
-      <div className="relative p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold text-sky">{t('جواز الحالة · Case Passport', 'Case Passport')}</p>
-            <p className="ltr-text mt-1 text-3xl sm:text-4xl font-bold tracking-wide num">{c.id}</p>
-            <p className="mt-1 text-sm text-sky/90">{t('معرّف موحّد يرافق الحالة بين الجهات والقنوات', 'One identifier that travels with the case across organizations')}</p>
+      <div aria-hidden className="pointer-events-none absolute -end-12 -top-16 size-44 rounded-full border-[20px] border-white/5" />
+      <div className="relative p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-sky"><HintTerm hint={HINTS.passport}>{t('جواز الحالة', 'Case Passport')}</HintTerm></p>
+            <p className="ltr-text text-2xl font-bold tracking-wide num">{c.id}</p>
+            <p className="mt-0.5 font-semibold leading-snug">{c.summary.title}</p>
           </div>
-          <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white p-2"><Symbol className="h-full" /></span>
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-white p-1.5"><Symbol className="h-full" /></span>
         </div>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <StatusOnDark c={c} />
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <span className="rounded-full bg-white p-0.5"><CaseStatusBadge c={c} viewerOrgId={viewerOrgId} /></span>
           <PriorityBadge level={c.priority.level} />
-          {c.overdue && <Badge tone="critical" icon={<TimerOff className="size-3.5" aria-hidden />}>{t('متجاوزة للمهلة', 'Overdue')}</Badge>}
-          {c.escalated && <Badge tone="critical" icon={<ShieldAlert className="size-3.5" aria-hidden />}>{t('مُصعّدة للجهة المنظمة', 'Escalated to regulator')}</Badge>}
-          {c.incidentId && <Badge tone="high" icon={<Link2 className="size-3.5" aria-hidden />}>{t('عطل مشترك محتمل', 'Possible shared outage')} · {c.incidentId}</Badge>}
+          {c.overdue && active && <Badge tone="critical" icon={<TimerOff className="size-3.5" aria-hidden />}>{t('متجاوزة للمهلة', 'Overdue')}</Badge>}
+          {c.escalated && <Badge tone="critical" icon={<ShieldAlert className="size-3.5" aria-hidden />}>{t('مُصعّدة', 'Escalated')}</Badge>}
+          {c.incidentId && <Badge tone="high" icon={<Link2 className="size-3.5" aria-hidden />}>{t('عطل مشترك محتمل', 'Possible shared outage')}</Badge>}
         </div>
-        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-white/15 pt-4 sm:grid-cols-4 [&_dt]:text-sky/80 [&_dd]:text-white">
-          <KeyVal k={t('الجهة المسؤولة', 'Responsible')} v={l(orgName(state, c.responsibleOrgId))} />
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-white/15 pt-3 text-sm sm:grid-cols-4 [&_dt]:text-sky/80 [&_dd]:text-white">
+          <KeyVal k={t('الجهة المسؤولة', 'Responsible')} v={<>{l(orgName(state, c.responsibleOrgId))}{c.responsibleOrgId === 'wasl-ops' && <span className="block text-xs text-sky">{t('مسؤولية مراجعة مؤقتة', 'Temporary review ownership')}</span>}</>} />
           <KeyVal k={t('القسم', 'Department')} v={dept ? l(dept) : '—'} />
-          <KeyVal k={t('مهلة الاستجابة', 'Response deadline')} v={c.status === 'resolved' ? t('مغلقة', 'Closed') : <span className="num">{fmtDateTime(c.deadline, prefs.lang)} · {fmtRemaining(c.deadline, prefs.lang)}</span>} />
-          <KeyVal k={t('الإجراء المطلوب', 'Required action')} v={c.status === 'resolved' ? '—' : l(c.requiredAction)} />
+          <KeyVal k={t('المهلة والوقت المتبقي', 'Deadline & time left')} v={active ? <span className="num">{fmtDateTime(c.deadline, prefs.lang)} · <b>{fmtRemaining(c.deadline, prefs.lang)}</b></span> : t('مغلقة', 'Closed')} />
+          <KeyVal k={t('الإجراء المطلوب', 'Required action')} v={active ? l(c.requiredAction) : '—'} />
         </dl>
+        {c.pendingTransfer && active && (
+          <p className="mt-3 rounded-lg bg-white/10 px-3 py-2 text-sm">
+            <ArrowLeftRight className="me-1 inline size-4" aria-hidden />
+            {t(`مقترح إسنادها إلى ${l(orgName(state, c.pendingTransfer.toOrgId))} — تبقى ${l(orgName(state, c.responsibleOrgId))} مسؤولة حتى القبول`, `Proposed to ${l(orgName(state, c.pendingTransfer.toOrgId))} — ${l(orgName(state, c.responsibleOrgId))} stays accountable until acceptance`)}
+          </p>
+        )}
         {children}
       </div>
     </section>
   );
 }
-function StatusOnDark({ c }: { c: CaseRecord }) {
-  return <span className="rounded-full bg-white p-0.5"><StatusBadge status={c.status} /></span>;
+
+/** Compact contextual alert for a case linked to a detected shared incident (no other customers' data). */
+export function IncidentAlert({ c, state, showCount = true }: { c: CaseRecord; state: AppState; showCount?: boolean }) {
+  const { t, l } = usePrefs();
+  const inc = state.incidents.find((i) => i.id === c.incidentId);
+  if (!inc) return null;
+  const regions = [...new Set([...state.signals.filter((x) => inc.signalIds.includes(x.id)).map((x) => x.region), ...(c.summary.region ? [c.summary.region] : [])])];
+  return (
+    <div role="note" className="flex gap-3 rounded-xl border border-high/40 bg-high-bg p-3 text-sm">
+      <Link2 className="mt-0.5 size-5 shrink-0 text-high" aria-hidden />
+      <div className="min-w-0">
+        <p className="font-bold text-ink">{t('مرتبطة بعطل مشترك محتمل', 'Linked to a possible shared outage')} <span className="ltr-text num">{inc.id}</span></p>
+        <p className="text-ink-muted">
+          {t('رصدت قواعد وصل التجريبية بلاغات متشابهة لنفس الخدمة في عدة مناطق.', 'WASL’s prototype rules detected similar complaints for the same service in several regions.')}
+          {' '}{l(SERVICES[inc.service])} · {regions.map((r) => l(REGIONS[r])).join('، ')}
+          {showCount && <> · {t(`${inc.caseIds.length} حالات مرتبطة`, `${inc.caseIds.length} linked cases`)}</>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Customer identity — masked, collapsed by default. */
+export function CustomerInfo({ name, phone, region, approvedAt }: { name: string; phone: string; region?: string; approvedAt: string }) {
+  const { t, prefs } = usePrefs();
+  return (
+    <details className="group rounded-xl border border-line">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 font-semibold text-navy [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2"><UserRound className="size-4 text-teal-600" aria-hidden />{t('بيانات العميل (مقنّعة)', 'Customer details (masked)')}</span>
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <dl className="grid grid-cols-2 gap-3 border-t border-line px-4 py-3 sm:grid-cols-4">
+        <KeyVal k={t('الاسم', 'Name')} v={name} />
+        <KeyVal k={t('الجوال', 'Mobile')} v={<span className="ltr-text num">{phone}</span>} />
+        <KeyVal k={t('المنطقة', 'Region')} v={region ?? '—'} />
+        <KeyVal k={t('اعتمد الملخص', 'Approved')} v={fmtDateTime(approvedAt, prefs.lang)} />
+      </dl>
+      <p className="flex items-start gap-2 border-t border-line px-4 py-2.5 text-xs text-ink-muted"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />{t('تُشارك بيانات الحالة فقط وفق الصلاحيات. لا وصول لقواعد بيانات الجهات الأخرى.', 'Only case data is shared, per permissions. No access to other organizations’ databases.')}</p>
+    </details>
+  );
+}
+
+/**
+ * One chronological Case History: event log, routing decisions, responsibility & transfer history,
+ * review records and previous interactions — every record with its timestamp and actor.
+ */
+export function CaseHistory({ c, state }: { c: CaseRecord; state: AppState }) {
+  const { t, l, prefs } = usePrefs();
+  const events = state.events.filter((e) => e.caseId === c.id).sort((a, b) => a.at.localeCompare(b.at));
+  const transferFor = (e: CaseEvent) => e.type === 'transferred' ? c.transfers.find((x) => Math.abs(new Date(x.acceptedAt ?? x.at).getTime() - new Date(e.at).getTime()) < 1000 || x.at === e.at) : undefined;
+  return (
+    <div className="space-y-4">
+      <p className="flex items-center gap-1.5 text-sm text-ink-muted"><Lock className="size-4" aria-hidden />{t('سجل إلحاقي: لا يمكن تعديل الأحداث أو حذفها.', 'Append-only: events cannot be edited or deleted.')}</p>
+      {(c.summary.previousContact || c.summary.previousRef) && (
+        <div className="rounded-xl bg-canvas p-3 text-sm">
+          <p className="font-bold text-navy">{t('تفاعلات سابقة أبلغ عنها العميل', 'Previous interactions reported by the customer')}</p>
+          <p>{c.summary.previousContact}{c.summary.previousRef && <> · {t('رقم البلاغ السابق', 'Previous reference')} <span className="ltr-text num">{c.summary.previousRef}</span></>}</p>
+          <p className="text-xs text-ink-muted">{t(`عدد مرات شرح العميل للمشكلة: ${c.descriptions}`, `Times the customer explained: ${c.descriptions}`)} · {c.channel === 'voice' ? t('محادثة صوتية', 'Voice') : c.channel === 'text' ? t('محادثة نصية', 'Text chat') : t('بيانات العرض', 'Seed data')}</p>
+        </div>
+      )}
+      <ol className="relative">
+        {events.map((e, i) => {
+          const Icon = EV_ICON[e.type] ?? Bell;
+          const tr = transferFor(e);
+          const last = i === events.length - 1;
+          return (
+            <li key={e.id} className="relative flex gap-3 pb-5 last:pb-0">
+              {!last && <span aria-hidden className="absolute top-9 bottom-0 start-[17px] w-px bg-line" />}
+              <span aria-hidden className={cn('relative z-10 grid size-9 shrink-0 place-items-center rounded-full border-2 border-surface', EV_TONE[e.type] ?? 'bg-sky-50 text-teal-600')}><Icon className="size-4" /></span>
+              <div className="min-w-0 pt-1">
+                <p className="text-[0.95rem] leading-snug text-ink">{l(e.message)}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  <time dateTime={e.at}>{fmtDateTime(e.at, prefs.lang)}</time> · {e.actorRole === 'system' ? t('وصل (آلي)', 'WASL (automatic)') : e.actorOrgId ? `${e.actorName} — ${l(orgName(state, e.actorOrgId))}` : e.actorName}
+                  {!e.customerVisible && <> · {t('داخلي', 'internal')}</>}
+                </p>
+                {e.type === 'routed' && (
+                  <details className="mt-1 text-sm"><summary className="cursor-pointer font-semibold text-teal-600">{t('قواعد التوجيه (محاكاة)', 'Routing rules (simulation)')}</summary>
+                    <ul className="mt-1 list-disc ps-5">{c.routing.rules.map((r, k) => <li key={k}>{l(r)}</li>)}</ul>
+                    {c.routing.corrected && <p className="mt-1 text-ink-muted">{t('تصحيح سابق: ', 'Earlier correction: ')}{c.routing.corrected.by} — {c.routing.corrected.reason}</p>}
+                  </details>
+                )}
+                {e.type === 'priority_set' && (
+                  <details className="mt-1 text-sm"><summary className="cursor-pointer font-semibold text-teal-600">{t('أسباب الأولوية', 'Priority reasons')}</summary>
+                    <ul className="mt-1 list-disc ps-5">{c.priority.reasons.map((r, k) => <li key={k}>{l(r)}</li>)}</ul>
+                  </details>
+                )}
+                {e.type === 'summary_approved' && c.conversation.length > 0 && (
+                  <details className="mt-1 text-sm"><summary className="cursor-pointer font-semibold text-teal-600">{t('المحادثة الأصلية', 'Original conversation')}</summary>
+                    <ol className="mt-1 space-y-1 rounded-lg bg-canvas p-2">{c.conversation.map((m) => <li key={m.id}><b className={m.from === 'customer' ? 'text-navy' : 'text-teal-600'}>{m.from === 'customer' ? t('العميل', 'Customer') : t('مساعد وصل', 'WASL')}:</b> {m.text}</li>)}</ol>
+                  </details>
+                )}
+                {tr && <p className="mt-1 text-xs text-ink-muted">{t('اقتُرح ', 'Proposed ')}{fmtDateTime(tr.at, prefs.lang)} · {tr.by}{tr.acceptedAt && <> · {t('قُبل ', 'accepted ')}{fmtDateTime(tr.acceptedAt, prefs.lang)}</>}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
 }
 
 /** Customer-approved summary block. */
@@ -217,7 +337,7 @@ function OrgNode({ n, l, t }: { n: { id: string; name: { ar: string; en: string 
 export function DeadlineMeter({ c }: { c: CaseRecord }) {
   const { t, prefs } = usePrefs();
   if (c.status === 'resolved') return null;
-  const start = new Date(c.transfers.at(-1)?.at ?? c.createdAt).getTime();
+  const start = new Date(c.createdAt).getTime(); // the overall deadline never resets on reassignment
   const end = new Date(c.deadline).getTime();
   const now = Date.now();
   const pct = Math.min(100, Math.max(0, ((now - start) / Math.max(1, end - start)) * 100));

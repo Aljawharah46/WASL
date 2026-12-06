@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronLeft, FileText, Info, Mic, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, FileText, Info, Mic, Pause, Play, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react';
 import { usePrefs } from '../../app/providers';
 import { useAssistantSession } from '../../hooks/useAssistantSession';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -8,6 +8,52 @@ import { Badge, Button, LinkButton } from '../../components/ui';
 import { Symbol } from '../../components/brand/Logo';
 import { services } from '../../services';
 import { cn, fmtDateTime } from '../../lib/utils';
+import assistantGif from '../../assets/brand/wasl-assistant.gif';
+
+/** Length of one loop of wasl-assistant.gif (54 frames × 100 ms). */
+const GIF_LOOP_MS = 5400;
+
+/**
+ * Animated WASL Assistant welcome (the welcome message is part of the GIF itself).
+ * Plays automatically and loops, at its original 800×419 size or scaled down to fit (never stretched).
+ * A pause button holds the current frame (WCAG 2.2.2); with "stop motion" on, it plays once and then holds.
+ */
+function AssistantWelcome() {
+  const { t, prefs } = usePrefs();
+  const img = useRef<HTMLImageElement>(null);
+  const still = useRef<HTMLCanvasElement>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [paused, setPaused] = useState(false);
+
+  const hold = () => {
+    const i = img.current, c = still.current;
+    if (!i || !c || !i.complete) return;
+    c.width = i.naturalWidth; c.height = i.naturalHeight;
+    c.getContext('2d')?.drawImage(i, 0, 0); // draws the frame showing right now
+    setPaused(true);
+  };
+  useEffect(() => {
+    if (!loaded || !prefs.reduceMotion) return;
+    const id = window.setTimeout(hold, GIF_LOOP_MS - 150); // let the welcome play through once
+    return () => window.clearTimeout(id);
+  }, [loaded, prefs.reduceMotion]);
+
+  return (
+    <figure className="relative mx-auto w-full max-w-[800px]">
+      <img ref={img} src={assistantGif} width={800} height={419} data-a11y-keep onLoad={() => setLoaded(true)}
+        alt={t('مرحبًا، أنا مساعد وصل. يسرّني مساعدتك في توجيه طلبك للجهة المختصة ومتابعته.', "Hello, I'm the WASL Assistant. I'm happy to help route your request to the right party and follow it up.")}
+        className={cn('assistant-gif block h-auto w-full rounded-2xl', paused && 'invisible')} />
+      <canvas ref={still} aria-hidden className={cn('assistant-gif absolute inset-0 h-full w-full rounded-2xl', !paused && 'hidden')} />
+      {loaded && (
+        <button type="button" onClick={() => (paused ? setPaused(false) : hold())} aria-pressed={paused}
+          aria-label={paused ? t('تشغيل الرسوم المتحركة', 'Play animation') : t('إيقاف الرسوم المتحركة مؤقتًا', 'Pause animation')}
+          className="absolute bottom-2 end-2 grid size-9 place-items-center rounded-full bg-white/90 text-navy shadow-sm hover:bg-white">
+          {paused ? <Play className="size-4" aria-hidden /> : <Pause className="size-4" aria-hidden />}
+        </button>
+      )}
+    </figure>
+  );
+}
 
 const STARTERS = [
   { ar: 'الإنترنت في البيت ينقطع من أيام، وتواصلت مع الشركة ولم تُحل المشكلة.', en: 'My home internet keeps cutting out for days. I contacted the company and it wasn’t fixed.' },
@@ -44,7 +90,12 @@ export function AssistantChat() {
   const { speak: say } = useSpeech();
 
   useEffect(() => { ensure(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: prefs.reduceMotion ? 'auto' : 'smooth' }); }, [draft?.messages.length, thinking, prefs.reduceMotion]);
+  useEffect(() => {
+    const el = logRef.current; if (!el) return;
+    // Keep the welcome GIF fully in view until the conversation starts; afterwards follow the newest message.
+    const atStart = (draft?.messages.length ?? 0) <= 1 && !thinking;
+    el.scrollTo({ top: atStart ? 0 : el.scrollHeight, behavior: prefs.reduceMotion || atStart ? 'auto' : 'smooth' });
+  }, [draft?.messages.length, thinking, prefs.reduceMotion]);
   useEffect(() => () => services.voice.cancel(), []);
 
   const submit = async (e?: FormEvent, value?: string) => {
@@ -66,7 +117,7 @@ export function AssistantChat() {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">{t('الخطوة ١ — فهم المشكلة', 'Step 1 — Understanding the problem')}</p>
-          <h1 className="text-2xl md:text-3xl font-bold text-navy">{t('مساعد وصل', 'WASL Assistant')}</h1>
+          <h1 className="type-section font-bold text-navy">{t('مساعد وصل', 'WASL Assistant')}</h1>
           <p className="mt-1 text-ink-muted">{t('صف مشكلتك بكلماتك. سيسألك المساعد سؤالًا واحدًا في كل مرة.', 'Describe your problem in your own words. The assistant asks one question at a time.')}</p>
         </div>
         <div className="flex gap-2">
@@ -96,8 +147,11 @@ export function AssistantChat() {
         </header>
 
         <div ref={logRef} role="log" aria-live="polite" aria-relevant="additions" aria-label={t('سجل المحادثة', 'Conversation log')} className="h-[min(56vh,32rem)] space-y-3 overflow-y-auto bg-surface px-4 py-5">
+          {onlyGreeting && <AssistantWelcome />}
           {messages.map((m) => (
-            <div key={m.id} className={cn('flex anim-in', m.from === 'customer' ? 'justify-start' : 'justify-end')}>
+            <div key={m.id} className={cn('flex anim-in', m.from === 'customer' ? 'justify-start' : 'justify-end',
+              /* The welcome GIF already carries the greeting visually; keep the text for screen readers only. */
+              onlyGreeting && m.from === 'assistant' && 'sr-only')}>
               <div className={cn('max-w-[85%] rounded-2xl px-4 py-2.5 leading-relaxed',
                 m.from === 'customer' ? 'rounded-ss-md bg-navy text-white' : 'rounded-se-md bg-canvas text-ink',
                 m.from === 'assistant' && done && m === messages[messages.length - 1] && 'bg-teal-600 text-white')}>

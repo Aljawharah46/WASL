@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Gauge, MapPin, Network, Sparkles, Users, WifiOff, Zap } from 'lucide-react';
-import { useAuth, usePrefs } from '../../app/providers';
+import { Gauge, MapPin, Network, Sparkles, Users, WifiOff, Zap } from 'lucide-react';
+import { usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
 import { Alert, Badge, Card, CardHeader, DemoTag, EmptyState, PageHeader, PriorityBadge, StatusBadge } from '../../components/ui';
+import { Columns } from '../../components/charts/Charts';
+import { byRegion } from '../../lib/metrics';
 import { Symbol } from '../../components/brand/Logo';
 import { incidentImpact, priorityService } from '../../services/mock/priorityRouting';
 import { deptName, orgName } from '../../services/mock/caseOps';
-import { visibleCasesForOrg } from '../../lib/permissions';
 import { REGIONS, PRIORITIES } from '../../lib/labels';
 import { cn, fmtNumber, fmtRelative } from '../../lib/utils';
 import type { Incident, Priority } from '../../types';
@@ -78,7 +79,7 @@ export function IncidentAnalysis({ inc, linkBase }: { inc: Incident; linkBase: s
         </section>
         {/* 03 routing */}
         <section className="rounded-2xl bg-surface p-4" aria-labelledby={`${inc.id}-c`}>
-          <h3 id={`${inc.id}-c`} className="mb-3 flex items-center gap-2 font-bold text-navy"><span className="grid size-7 place-items-center rounded-full bg-navy text-xs text-white">03</span>{t('التوجيه الذكي', 'Smart routing')}</h3>
+          <h3 id={`${inc.id}-c`} className="mb-3 flex items-center gap-2 font-bold text-navy"><span className="grid size-7 place-items-center rounded-full bg-navy text-xs text-white">03</span>{t('التوجيه (قواعد تجريبية)', 'Routing (prototype rules)')}</h3>
           <div className="rounded-xl bg-navy p-3 text-white">
             <div className="flex items-center justify-between">
               <div><p className="text-xs text-sky">{t('جوازات مرتبطة', 'Linked passports')}</p><p className="font-bold num">{imp.cases.length}</p></div>
@@ -110,37 +111,25 @@ export function IncidentAnalysis({ inc, linkBase }: { inc: Incident; linkBase: s
   );
 }
 
-export function Incidents() {
+/** Detailed shared-incident monitoring — oversight & operations portal only. */
+export function RegulatorIncidents() {
   const { t, l } = usePrefs();
-  const { user } = useAuth();
   const s = useAppState();
-  const visible = visibleCasesForOrg(s, user?.orgId);
-  const incidents = s.incidents.filter((i) => i.providerId === user?.orgId || i.caseIds.some((id) => visible.some((c) => c.id === id)));
-  const review = visible.filter((c) => c.responsibleOrgId === user?.orgId && c.status === 'submitted');
+  const regions = byRegion(s.cases.filter((c) => c.incidentId));
   return (
     <div className="space-y-6">
-      <PageHeader title={t('الأعطال المشتركة ومراجعة التوجيه', 'Shared outages & routing review')} sub={t('تجميع البلاغات المتشابهة، وأثر الحجم المجمّع على الأولوية، ومراجعة قرارات التوجيه الآلية قبل قبولها.', 'Grouping similar complaints, how combined impact changes priority, and reviewing automatic routing before accepting it.')} actions={<DemoTag />} />
+      <PageHeader title={t('الأعطال المشتركة', 'Shared incidents')} sub={t('تجميع البلاغات المتشابهة وأثر الحجم المجمّع على الأولوية — يعمل في الخلفية، وتظهر للجهات تنبيهات مختصرة فقط.', 'Grouping similar complaints and how combined impact changes priority — runs in the background; organizations only see compact alerts.')} actions={<DemoTag />} />
       <Alert tone="info" title={t('منطق تجريبي شفاف', 'Transparent prototype logic')}>
-        {t('التجميع والأولوية والتوجيه هنا قواعد محاكاة قابلة للمراجعة (نقاط الشدة + عدد المتضررين + النطاق الجغرافي) — وليست تنبؤات ذكاء اصطناعي موثّقة.', 'Grouping, priority and routing here are reviewable simulation rules (severity + affected customers + geographic scope) — not verified AI predictions.')}
+        {t('التجميع والأولوية والتوجيه قواعد محاكاة قابلة للمراجعة (الشدة + عدد المتضررين + النطاق الجغرافي) — وليست تنبؤات ذكاء اصطناعي موثّقة.', 'Grouping, priority and routing are reviewable simulation rules (severity + affected customers + geographic scope) — not verified AI predictions.')}
       </Alert>
-      {incidents.length ? incidents.map((i) => <IncidentAnalysis key={i.id} inc={i} linkBase="/org/cases" />)
-        : <Card><EmptyState icon={<Network className="size-6" />} title={t('لا توجد أعطال مشتركة مرصودة لجهتكم', 'No shared outages detected for your organization')} /></Card>}
-      <Card>
-        <CardHeader title={t('قرارات توجيه بانتظار المراجعة', 'Routing decisions awaiting review')} sub={t('راجع الإحالة وأكّد الاختصاص أو صحّحها', 'Review the referral and confirm jurisdiction or correct it')} />
-        {review.length ? (
-          <ul className="divide-y divide-line border-t border-line">
-            {review.map((c) => (
-              <li key={c.id}>
-                <Link to={`/org/cases/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 hover:bg-sky-50">
-                  <span><span className="ltr-text num font-bold text-teal-600">{c.id}</span> — <span className="font-semibold">{c.summary.title}</span>
-                    <span className="block text-sm text-ink-muted">{c.routing.rules.map((r) => l(r)).join(' · ')}</span></span>
-                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-teal-600">{t('مراجعة', 'Review')}<ArrowLeft className="size-4 ltr:rotate-180" aria-hidden /></span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="px-5 pb-5 text-sm text-ink-muted">{t('لا توجد إحالات جديدة.', 'No new referrals.')}</p>}
-      </Card>
+      {regions.length > 0 && (
+        <Card>
+          <CardHeader title={t('الحالات المرتبطة بأعطال مشتركة حسب المنطقة', 'Incident-linked cases by region')} />
+          <div className="px-5 pb-5"><Columns label={t('عدد الحالات حسب المنطقة', 'Case count by region')} items={regions.map(([r, n]) => ({ label: l(REGIONS[r]), value: n }))} /></div>
+        </Card>
+      )}
+      {s.incidents.length ? s.incidents.map((i) => <IncidentAnalysis key={i.id} inc={i} linkBase="/regulator/cases" />)
+        : <Card><EmptyState icon={<Network className="size-6" />} title={t('لا توجد أعطال مشتركة مرصودة', 'No shared incidents detected')} /></Card>}
     </div>
   );
 }

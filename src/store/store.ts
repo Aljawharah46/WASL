@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AppState } from '../types';
 import { localStorageAdapter } from '../services/mock/localStorageAdapter';
-import { buildSeed, SEED_VERSION } from '../data/seed';
+import { buildSeed, migrateState, SEED_VERSION } from '../data/seed';
 
 const adapter = localStorageAdapter;
 let state: AppState = init();
@@ -15,6 +15,9 @@ const listeners = new Set<() => void>();
 function init(): AppState {
   const loaded = adapter.load();
   if (loaded && loaded.version === SEED_VERSION) return loaded;
+  // older stored demo data is upgraded in place — never silently discarded
+  const migrated = loaded ? migrateState(loaded) : null;
+  if (migrated) { adapter.save(migrated); return migrated; }
   const fresh = buildSeed();
   adapter.save(fresh);
   return fresh;

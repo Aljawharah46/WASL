@@ -5,7 +5,7 @@
  */
 import type {
   AppState, CaseRecord, CaseSummary, ChatMessage, Channel, Incident, Notification,
-  Organization, PriorityAssessment, Region, RoutingDecision, User, L,
+  Organization, PriorityAssessment, Region, RoutingDecision, RoutingRecommendation, ReviewDecision, User, L,
 } from '../types';
 import type { EngineContext, EngineState } from './assistant/engine';
 
@@ -42,7 +42,12 @@ export interface PriorityService {
 }
 
 export interface RoutingService {
-  route(summary: CaseSummary, incident: Incident | undefined, orgs: Organization[]): RoutingDecision & { requiredAction: L };
+  /** confident = false means the responsible organization could not be determined reliably (WASL operations review). */
+  route(summary: CaseSummary, incident: Incident | undefined, orgs: Organization[]): RoutingDecision & { requiredAction: L; confident: boolean };
+  /** Central recommendation after a rejection or scope-review request. Never proposes an intermediary automatically. */
+  recommendAfterRejection(state: AppState, c: CaseRecord, text: string, fromOrgId: string): RoutingRecommendation;
+  /** Which organization should receive a collaboration request (never the requester). */
+  recommendCollaboration(state: AppState, c: CaseRecord, text: string, fromOrgId: string): RoutingRecommendation;
   /** shared-outage detection: link to an existing incident or open a new one */
   detectIncident(state: AppState, summary: CaseSummary, region: Region | undefined): Incident | undefined;
 }
@@ -54,19 +59,27 @@ export interface NotificationService {
 
 export interface CaseService {
   createFromSummary(input: { customer: User; summary: CaseSummary; conversation: ChatMessage[]; channel: Channel }): CaseRecord;
-  accept(caseId: string, actor: Actor): void;
+  /** Accept a newly assigned case (or a proposed reassignment). `confirmed` = the single scope confirmation. */
+  accept(caseId: string, actor: Actor, confirmed: boolean): void;
+  /** Reject with a mandatory reason. The organization never chooses the next owner. */
+  reject(caseId: string, actor: Actor, reason: string, evidence?: string): void;
+  requestScopeReview(caseId: string, actor: Actor, reason: string, evidence?: string): void;
   startProcessing(caseId: string, actor: Actor): void;
   addUpdate(caseId: string, actor: Actor, text: string, customerVisible: boolean): void;
-  createTask(caseId: string, actor: Actor, t: { orgId: string; departmentId?: string; action: string; assignee: string; deadlineHours: number }): void;
-  requestCooperation(caseId: string, actor: Actor, t: { orgId: string; action: string; deadlineHours: number; reason: string }): void;
+  /** WASL decides which organization receives the request; ownership never changes. */
+  requestCollaboration(caseId: string, actor: Actor, t: { need: string; reason: string; deadlineHours: number }): void;
   updateTask(caseId: string, taskId: string, actor: Actor, patch: { status?: 'open' | 'in_progress' | 'done'; note?: string }): void;
-  transfer(caseId: string, actor: Actor, toOrgId: string, reason: string): void;
-  correctRouting(caseId: string, actor: Actor, toOrgId: string, departmentId: string | undefined, reason: string): void;
+  /** Complete processing (resolution explanation required; mandatory collaboration tasks must be done). */
   resolve(caseId: string, actor: Actor, text: string): void;
+  /** WASL operations reviewers only. */
+  decideReview(caseId: string, reviewId: string, actor: Actor, d: { outcome: Exclude<ReviewDecision['outcome'], 'auto'>; orgId?: string; justification: string }): void;
+  answerInfoRequest(caseId: string, reviewId: string, actor: Actor, answer: string): void;
   regulatorReview(caseId: string, actor: Actor, note: string, requestPlan: boolean): void;
   simulateOverdue(caseId: string): void;
   runDeadlineCheck(): void;
   markRead(recipients: string[], caseId?: string): void;
+  customerAddInfo(caseId: string, actor: Actor, text: string): void;
+  rateResolution(caseId: string, actor: Actor, score: number, comment: string): void;
 }
 
 /** Voice I/O — browser Web Speech API today; replaceable by a cloud STT/TTS service. */

@@ -55,6 +55,13 @@ export const ORGS: Organization[] = [
     ],
   },
   {
+    // WASL's own operations team: holds temporary review responsibility, never resolves customer issues itself
+    id: 'wasl-ops', type: 'operations',
+    name: { ar: 'فريق عمليات وصل', en: 'WASL Operations' }, short: { ar: 'عمليات وصل', en: 'WASL Ops' },
+    handles: [],
+    departments: [{ id: 'routing', name: { ar: 'مراجعة الاختصاص', en: 'Routing review' } }],
+  },
+  {
     id: 'regulator', type: 'regulator',
     name: { ar: 'الجهة التنظيمية (عرض توضيحي)', en: 'Regulatory Authority (demo)' }, short: { ar: 'الجهة المنظمة', en: 'Regulator' },
     handles: [],
@@ -69,6 +76,8 @@ export const USERS: User[] = [
   {
     id: 'u-noura', role: 'customer', name: 'نورة القحطاني', email: 'customer@wasl.demo', password: DEMO_PASSWORD,
     phoneMasked: '05• ••• 4821', region: 'riyadh',
+    // fictional demo identity — always shown masked
+    fullName: 'نورة عبدالله القحطاني', phone: '0551234821', nationalId: '1012345652',
     services: [
       { type: 'home_internet', providerId: 'sahab', label: { ar: 'ألياف منزلية 200 ميجا — سحاب للاتصالات', en: 'Home fiber 200 Mbps — Sahab Telecom' } },
       { type: 'mobile_network', providerId: 'ofoq', label: { ar: 'باقة جوال مفوترة — أفق موبايل', en: 'Postpaid mobile — Ofoq Mobile' } },
@@ -79,6 +88,7 @@ export const USERS: User[] = [
   { id: 'u-majed', role: 'provider', orgId: 'ofoq', name: 'ماجد العنزي', email: 'care@ofoq.demo', password: DEMO_PASSWORD, title: { ar: 'قائد فريق خدمة العملاء', en: 'Customer care lead' } },
   { id: 'u-sultan', role: 'provider', orgId: 'madar', name: 'سلطان الغامدي', email: 'care@madar.demo', password: DEMO_PASSWORD, title: { ar: 'أخصائي حالات العملاء', en: 'Customer case specialist' } },
   { id: 'u-abdullah', role: 'intermediary', orgId: 'rabet', name: 'عبدالله الدوسري', email: 'agent@rabet.demo', password: DEMO_PASSWORD, title: { ar: 'أخصائي وساطة', en: 'Mediation specialist' } },
+  { id: 'u-rayan', role: 'operations', orgId: 'wasl-ops', name: 'ريان الحربي', email: 'ops@wasl.demo', password: DEMO_PASSWORD, title: { ar: 'أخصائي عمليات التوجيه', en: 'Routing operations specialist' } },
   { id: 'u-hind', role: 'regulator', orgId: 'regulator', name: 'م. هند السبيعي', email: 'supervisor@regulator.demo', password: DEMO_PASSWORD, title: { ar: 'مراقبة الالتزام', en: 'Compliance monitoring' } },
   // other fictional customers referenced by seeded cases (no login needed)
   { id: 'c-fahad', role: 'customer', name: 'فهد الزهراني', email: 'fahad@example.test', password: DEMO_PASSWORD, region: 'riyadh' },
@@ -95,5 +105,9 @@ export const DEMO_ACCOUNTS = {
   provider: 'ops@sahab.demo',
   infrastructure: 'noc@nitaq.demo',
   intermediary: 'agent@rabet.demo',
+  operations: 'ops@wasl.demo',
   regulator: 'supervisor@regulator.demo',
 } as const;
+
+/** Organizations that can own or collaborate on customer cases (excludes WASL operations and the regulator). */
+export const isCaseOrg = (o: { type: string }) => o.type === 'provider' || o.type === 'intermediary';

@@ -11,8 +11,8 @@ export function NotificationsPage() {
   const { user } = useAuth();
   const s = useAppState();
   if (!user) return null;
-  const recipients = user.role === 'customer' ? [user.id] : user.role === 'regulator' ? ['regulator'] : [user.orgId ?? ''];
-  const base = user.role === 'customer' ? '/app' : user.role === 'regulator' ? '/regulator' : '/org';
+  const recipients = user.role === 'customer' ? [user.id] : [user.orgId ?? ''];
+  const base = user.role === 'customer' ? '/app' : user.role === 'regulator' || user.role === 'operations' ? '/regulator' : '/org';
   const list = services.notifications.forRecipient(s, recipients);
   const unread = list.filter((n) => !n.read).length;
   const toneDot = { info: 'bg-info', success: 'bg-success', warning: 'bg-high', critical: 'bg-critical' } as const;
@@ -26,12 +26,14 @@ export function NotificationsPage() {
             {list.map((n) => (
               <li key={n.id}>
                 <Link to={n.caseId ? `${base}/cases/${n.caseId}` : base} onClick={() => services.cases.markRead(recipients, n.caseId)}
-                  className={cn('flex gap-3 px-5 py-4 hover:bg-sky-50', !n.read && 'bg-teal-50/60')}>
-                  <span aria-hidden className={cn('mt-2 size-2.5 shrink-0 rounded-full', toneDot[n.tone], n.read && 'opacity-30')} />
+                  className={cn('flex min-h-[72px] items-center gap-3 px-4 py-3 hover:bg-sky-50', !n.read && 'bg-teal-50/60')}>
+                  <span aria-hidden className={cn('size-2.5 shrink-0 rounded-full', toneDot[n.tone], n.read && 'opacity-30')} />
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold text-navy">{l(n.title)}{!n.read && <span className="sr-only">{t(' — غير مقروء', ' — unread')}</span>}</span>
-                    <span className="block text-ink-muted">{l(n.body)}</span>
-                    <span className="mt-1 block text-xs text-ink-muted"><time dateTime={n.at} title={fmtDateTime(n.at, prefs.lang)}>{fmtRelative(n.at, prefs.lang)}</time>{n.caseId && <> · <span className="ltr-text num">{n.caseId}</span></>}</span>
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="truncate font-bold text-navy">{l(n.title)}{!n.read && <span className="sr-only">{t(' — غير مقروء', ' — unread')}</span>}</span>
+                      <time dateTime={n.at} title={fmtDateTime(n.at, prefs.lang)} className="shrink-0 text-xs text-ink-muted">{fmtRelative(n.at, prefs.lang)}</time>
+                    </span>
+                    <span className="block truncate text-sm text-ink-muted">{n.caseId && <><span className="ltr-text num">{n.caseId}</span> · </>}{l(n.body)}</span>
                   </span>
                 </Link>
               </li>

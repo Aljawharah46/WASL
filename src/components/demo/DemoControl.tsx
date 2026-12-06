@@ -2,9 +2,11 @@
  * JUDGING / DEMO CONTROL — not part of the product experience.
  * Role switching, overdue simulation, demo deadlines and reset.
  * Hide with the "Hide" button or Ctrl+Shift+D (also re-shows it). URL ?demo=off hides it too.
+ * In the signed-in portals there is no floating button (it would cover content): open it from the
+ * profile menu, or add ?demo=1 to the URL to show the floating button for this browser session.
  */
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { EyeOff, FlaskConical, RotateCcw, TimerOff, Users, X } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../../app/providers';
 import { store, useAppState } from '../../store/store';
@@ -13,8 +15,15 @@ import { DEMO_ACCOUNTS } from '../../data/orgs';
 import { Button } from '../ui';
 import { cn } from '../../lib/utils';
 import type { Priority } from '../../types';
+import { DEMO_OPEN } from '../../layouts/Layouts';
+
+/** Public pages with the floating help (right) and accessibility (left) buttons. */
+const HOME_PATHS = ['/', '/entities', '/journey', '/login', '/register', '/org/login'];
+const PORTAL = /^\/(app|org|regulator)(\/|$)/;
+const FLOAT_KEY = 'wasl.demo.float';
 
 export function DemoControl() {
+  const { pathname } = useLocation();
   const { prefs, setPrefs, t, announce } = usePrefs();
   const { loginAsDemo, logout, user } = useAuth();
   const s = useAppState();
@@ -22,24 +31,35 @@ export function DemoControl() {
   const [open, setOpen] = useState(false);
   const [caseId, setCaseId] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [floatOk, setFloatOk] = useState(() => sessionStorage.getItem(FLOAT_KEY) === '1');
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get('demo');
     if (q === 'off') setPrefs({ demoPanel: false });
     if (q === 'on') setPrefs({ demoPanel: true });
+    if (q === '1') { setPrefs({ demoPanel: true }); sessionStorage.setItem(FLOAT_KEY, '1'); setFloatOk(true); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const o = () => setOpen(true);
+    window.addEventListener(DEMO_OPEN, o);
+    return () => window.removeEventListener(DEMO_OPEN, o);
+  }, []);
 
   const active = s.cases.filter((c) => c.status !== 'resolved').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   useEffect(() => { if (!active.find((c) => c.id === caseId)) setCaseId(active[0]?.id ?? ''); }, [active, caseId]);
 
   if (!prefs.demoPanel) return null;
+  const inPortal = PORTAL.test(pathname);
+  if (inPortal && !open && !floatOk) return null;
 
   const roles = [
     { email: DEMO_ACCOUNTS.customer, label: t('العميل — نورة', 'Customer — Noura') },
     { email: DEMO_ACCOUNTS.provider, label: t('مقدم الخدمة — سحاب', 'Provider — Sahab') },
     { email: DEMO_ACCOUNTS.infrastructure, label: t('مقدم خدمة — نطاق', 'Provider — Nitaq') },
     { email: DEMO_ACCOUNTS.intermediary, label: t('منصة الوساطة — رابط', 'Mediation — Rabet') },
-    { email: DEMO_ACCOUNTS.regulator, label: t('الجهة المنظمة', 'Regulator') },
+    { email: DEMO_ACCOUNTS.operations, label: t('عمليات وصل — مراجعة الاختصاص', 'WASL operations — routing review') },
+    { email: DEMO_ACCOUNTS.regulator, label: t('مراجع تنظيمي', 'Regulatory reviewer') },
   ];
   const switchTo = async (email: string) => {
     const u = await loginAsDemo(email);
@@ -48,7 +68,7 @@ export function DemoControl() {
   };
 
   return (
-    <div className="no-print fixed bottom-4 start-4 z-[60]">
+    <div className={cn('no-print fixed z-[60]', HOME_PATHS.includes(pathname) ? 'bottom-28 right-4 md:bottom-32' : 'bottom-4 start-4')}>
       {open ? (
         <section aria-label={t('لوحة التحكم التجريبية', 'Demo control panel')}
           className="w-[min(22rem,calc(100vw-2rem))] max-h-[80vh] overflow-y-auto rounded-2xl border-2 border-dashed border-high/60 bg-surface p-4 shadow-[var(--shadow-raised)]">
