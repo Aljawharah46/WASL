@@ -4,13 +4,13 @@
  * so seeded history follows exactly the same rules as live actions.
  */
 import type {
-  AppState, CaseEvent, CaseRecord, CaseSummary, CaseTask, ChatMessage, Channel, EventType, L, Notification, Priority,
+  AppState, CaseEvent, CaseRecord, CaseSummary, CaseTask, ChatMessage, Channel, EventType, GovCaseMeta, L, Notification, Priority,
   ReviewDecision, ReviewKind, RoutingReview,
 } from '../../types';
 import { roleCan, type Perm } from '../../lib/permissions';
 import { isCaseOrg } from '../../data/orgs';
 import type { Actor } from '../contracts';
-import { priorityService, routingService, actionFor } from './priorityRouting';
+import { govPriority, priorityService, routingService, actionFor } from './priorityRouting';
 import { PRIORITIES } from '../../lib/labels';
 import { hoursFrom, uid } from '../../lib/utils';
 
@@ -68,28 +68,36 @@ function assertActive(c: CaseRecord) {
 /* ------------------------------------------------------------------ create */
 export function createCase(
   s: AppState,
-  input: { customerId: string; summary: CaseSummary; conversation: ChatMessage[]; channel: Channel; when?: string; id?: string; incidentId?: string },
+  input: { customerId: string; summary: CaseSummary; conversation: ChatMessage[]; channel: Channel; when?: string; id?: string; incidentId?: string; gov?: GovCaseMeta },
 ): CaseRecord {
   const when = at(s, input.when);
   const id = input.id ?? nextCaseId(s);
   let incident = input.incidentId ? s.incidents.find((i) => i.id === input.incidentId) : routingService.detectIncident(s, input.summary, input.summary.region);
-  const individual = priorityService.assess(input.summary, undefined, s);
+  const assess = (inc: typeof incident) => (input.gov ? govPriority(input.gov, inc, s) : priorityService.assess(input.summary, inc, s));
+  const individual = assess(undefined);
   if (incident && !incident.caseIds.includes(id)) incident.caseIds.push(id);
-  const priority = priorityService.assess(input.summary, incident, s);
+  const priority = assess(incident);
+  // government cases: the stricter of the priority deadline and the contract SLA
+  const prDeadline = deadlineFor(s, priority.level, when);
+  const slaDeadline = input.gov ? hoursFrom(when, input.gov.slaHours) : prDeadline;
   const route = routingService.route(input.summary, incident, s.orgs);
   const c: CaseRecord = {
     id, customerId: input.customerId, createdAt: when, approvedAt: when, channel: input.channel,
     summary: input.summary, status: 'submitted', priority,
     responsibleOrgId: route.suggestedOrgId, departmentId: route.suggestedDepartmentId,
-    requiredAction: route.requiredAction, deadline: deadlineFor(s, priority.level, when),
+    requiredAction: route.requiredAction, deadline: slaDeadline < prDeadline ? slaDeadline : prDeadline,
     overdue: false, escalated: false, incidentId: incident?.id, tasks: [], transfers: [],
     routing: { suggestedOrgId: route.suggestedOrgId, suggestedDepartmentId: route.suggestedDepartmentId, rules: route.rules },
     conversation: input.conversation, lastUpdateAt: when, descriptions: 1, reviews: [],
+    ...(input.gov ? { gov: input.gov } : {}),
   };
   s.cases.push(c);
   const sys = SYSTEM;
-  const cust: Actor = { userId: input.customerId, name: s.users.find((u) => u.id === input.customerId)?.name ?? '', role: 'customer' };
-  addEvent(s, id, 'summary_approved', cust, { ar: 'اعتمد العميل ملخص المشكلة', en: 'Customer approved the problem summary' }, true, when);
+  const owner = s.users.find((u) => u.id === input.customerId);
+  const cust: Actor = { userId: input.customerId, name: owner?.name ?? '', role: owner?.role === 'government' ? 'government' : 'customer', orgId: owner?.role === 'government' ? owner.orgId : undefined };
+  addEvent(s, id, 'summary_approved', cust, input.gov
+    ? { ar: 'اعتمد فريق تقنية المعلومات في الجهة ملخص البلاغ', en: 'The entity’s IT team approved the report summary' }
+    : { ar: 'اعتمد العميل ملخص المشكلة', en: 'Customer approved the problem summary' }, true, when);
   addEvent(s, id, 'passport_created', sys, { ar: `أُنشئ جواز الحالة ${id}`, en: `Case Passport ${id} created` }, true, when);
   if (incident) {
     addEvent(s, id, 'incident_linked', sys, {
@@ -125,7 +133,7 @@ export function createCase(
     title: { ar: 'تم إنشاء جواز حالتك', en: 'Your Case Passport was created' },
     body: { ar: `رقم حالتك ${id}. الجهة المسؤولة: ${org.ar}.`, en: `Your case number is ${id}. Responsible: ${org.en}.` } });
   if (route.confident) notify(s, { recipient: c.responsibleOrgId, caseId: id, tone: priority.level === 'critical' ? 'critical' : 'info', at: when,
-    title: { ar: `حالة واردة جديدة ${id}`, en: `New incoming case ${id}` },
+    title: input.gov?.critical ? { ar: `حالة واردة جديدة — خدمة حرجة ${id}`, en: `New incoming case — critical service ${id}` } : { ar: `حالة واردة جديدة ${id}`, en: `New incoming case ${id}` },
     body: { ar: `${input.summary.title} — أولوية ${PRIORITIES[priority.level].ar}`, en: `${input.summary.title} — ${PRIORITIES[priority.level].en} priority` } });
   return c;
 }
@@ -199,22 +207,22 @@ function proposeTransfer(s: AppState, c: CaseRecord, toOrgId: string, department
   }, false, t);
   notify(s, { recipient: toOrgId, caseId: c.id, tone: c.priority.level === 'critical' ? 'critical' : 'info', at: t,
     title: { ar: `حالة مقترح إسنادها إليكم ${c.id}`, en: `Case proposed to you ${c.id}` },
-    body: { ar: `${c.summary.title} — راجع الملخص ثم اقبل الحالة أو ارفضها.`, en: `${c.summary.title} — review the summary, then accept or reject.` } });
+    body: { ar: `${c.summary.title} — راجع الملخص ثم اقبل الحالة، أو قدّم طلب إعادة إسناد مع ذكر السبب.`, en: `${c.summary.title} — review the summary, then accept it or submit a reassignment request with a reason.` } });
 }
 
 export const REVIEW_KIND: Record<ReviewKind, L> = {
   unclear: { ar: 'جهة مسؤولة غير واضحة', en: 'Unclear responsible organization' },
-  rejection: { ar: 'رفض الحالة', en: 'Case rejected' },
+  rejection: { ar: 'طلب إعادة إسناد', en: 'Reassignment request' },
   scope_review: { ar: 'طلب مراجعة الاختصاص', en: 'Scope review request' },
-  loop: { ar: 'رفض متكرر / توجيه دائري', en: 'Repeated rejection / routing loop' },
+  loop: { ar: 'طلبات إعادة إسناد متكررة / توجيه دائري', en: 'Repeated reassignment requests / routing loop' },
   dispute: { ar: 'نزاع على المسؤولية', en: 'Responsibility dispute' },
   collaboration: { ar: 'تحديد جهة التعاون', en: 'Collaboration target' },
 };
 
 /**
  * Open a routing review and evaluate it with the central routing service.
- * A reliable, unambiguous recommendation is proposed automatically; anything else
- * (and every repeated rejection) goes to WASL operations reviewers.
+ * Core rule: organizations can never reject a case. Every reassignment request goes to a
+ * WASL operations reviewer, who sees the central recommendation and decides.
  */
 function startRoutingReview(s: AppState, c: CaseRecord, kind: ReviewKind, actor: Actor, reason: string, evidence: string | undefined, t: string) {
   const prior = reviewsOf(c).filter((r) => ROUTING_KINDS.includes(r.kind));
@@ -222,23 +230,15 @@ function startRoutingReview(s: AppState, c: CaseRecord, kind: ReviewKind, actor:
   const finalKind: ReviewKind = retainedBefore ? 'dispute' : prior.length >= 1 ? 'loop' : kind;
   const rec = routingService.recommendAfterRejection(s, c, `${reason} ${evidence ?? ''}`, actor.orgId ?? c.responsibleOrgId);
   if (finalKind === 'loop' || finalKind === 'dispute') rec.rules.push(finalKind === 'loop'
-    ? { ar: `رفض متكرر (${prior.length + 1} مرات) ← مراجعة بشرية بدل النقل الآلي`, en: `Repeated rejection (${prior.length + 1} times) → human review instead of automatic transfer` }
-    : { ar: 'رفض بعد قرار سابق بإبقاء الحالة ← نزاع على المسؤولية يحتاج مراجعة بشرية', en: 'Rejected after a decision to retain → responsibility dispute needs human review' });
+    ? { ar: `طلب إعادة إسناد متكرر (${prior.length + 1} مرات) ← توجيه دائري محتمل`, en: `Repeated reassignment request (${prior.length + 1} times) → possible routing loop` }
+    : { ar: 'طلب جديد بعد قرار سابق بإبقاء الحالة ← نزاع على المسؤولية', en: 'New request after a decision to retain → responsibility dispute' });
   const review: RoutingReview = {
     id: uid('rv'), kind: finalKind, status: 'pending', openedAt: t, openedBy: actor.name, fromOrgId: actor.orgId,
     reason: reason.trim(), evidence: evidence?.trim() || undefined, recommendation: rec, infoRequests: [], decisions: [],
   };
   reviewsOf(c).push(review);
-  const auto = rec.confident && rec.orgId && (finalKind === 'rejection' || finalKind === 'scope_review');
-  if (auto) {
-    review.status = 'decided';
-    review.decisions.push({ at: t, by: SYSTEM.name, outcome: 'auto', orgId: rec.orgId, justification: rec.rules.map((r) => r.ar).join(' · ') });
-    addEvent(s, c.id, 'routing_decision', SYSTEM, {
-      ar: `قرار توجيه آلي (قواعد محاكاة): اقتراح ${orgName(s, rec.orgId).ar} — ${rec.rules.map((r) => r.ar).join(' · ')}`,
-      en: `Automatic routing decision (simulated rules): propose ${orgName(s, rec.orgId).en} — ${rec.rules.map((r) => r.en).join(' · ')}`,
-    }, false, t);
-    proposeTransfer(s, c, rec.orgId!, rec.departmentId, SYSTEM, reason.trim(), review.id, t);
-  } else {
+  // reassignment is never automatic — a WASL staff member always reviews the reason
+  {
     addEvent(s, c.id, 'routing_review_opened', SYSTEM, {
       ar: 'نتحقق من الجهة المختصة بحالتك. تبقى حالتك متابَعة ولن تحتاج إلى إعادة شرح المشكلة.',
       en: 'We are confirming the competent organization for your case. It stays followed up and you won’t need to explain again.',
@@ -250,34 +250,34 @@ function startRoutingReview(s: AppState, c: CaseRecord, kind: ReviewKind, actor:
   return review;
 }
 
-/** Reject a newly assigned case (or a proposed reassignment) with a mandatory reason. */
+/** Reassignment request (mandatory reason) on a newly assigned or proposed case. Never a rejection: WASL staff review it. */
 export function reject(s: AppState, caseId: string, actor: Actor, reason: string, evidence?: string, when?: string) {
   const c = getCase(s, caseId); assertActive(c); assertPerm(actor, 'case.reject');
-  if (!reason.trim()) throw new WaslError({ ar: 'سبب الرفض إلزامي', en: 'A rejection reason is required' });
+  if (!reason.trim()) throw new WaslError({ ar: 'سبب طلب إعادة الإسناد إلزامي', en: 'A reason for the reassignment request is required' });
   const t = at(s, when);
   const org = orgName(s, actor.orgId);
   const info = evidence?.trim() ? { ar: ` · معلومات داعمة: ${evidence.trim()}`, en: ` · supporting info: ${evidence.trim()}` } : { ar: '', en: '' };
   if (c.pendingTransfer && actor.orgId === c.pendingTransfer.toOrgId) {
     c.pendingTransfer = undefined;
-    addEvent(s, caseId, 'reassignment_declined', actor, { ar: `${org.ar} رفضت الإسناد المقترح — السبب: ${reason.trim()}${info.ar}`, en: `${org.en} declined the proposed reassignment — reason: ${reason.trim()}${info.en}` }, false, t);
+    addEvent(s, caseId, 'reassignment_declined', actor, { ar: `${org.ar} قدّمت طلب إعادة إسناد للإسناد المقترح — السبب: ${reason.trim()}${info.ar} · يراجعه موظف وصل`, en: `${org.en} submitted a reassignment request on the proposed assignment — reason: ${reason.trim()}${info.en} · reviewed by WASL staff` }, false, t);
   } else {
     assertResponsible(c, actor);
-    if (c.status !== 'submitted') throw new WaslError({ ar: 'بعد قبول الحالة استخدم «طلب مراجعة الاختصاص»', en: 'After acceptance, use “Request scope review”' });
+    if (c.status !== 'submitted') throw new WaslError({ ar: 'بعد قبول الحالة استخدم «طلب إعادة إسناد» من إجراءات المعالجة', en: 'After acceptance, use “Request reassignment” from the processing actions' });
     if (openReview(c) || c.pendingTransfer) throw new WaslError({ ar: 'الحالة قيد مراجعة الاختصاص بالفعل', en: 'The case is already under routing review' });
-    addEvent(s, caseId, 'rejected', actor, { ar: `${org.ar} رفضت الحالة — السبب: ${reason.trim()}${info.ar}`, en: `${org.en} rejected the case — reason: ${reason.trim()}${info.en}` }, false, t);
+    addEvent(s, caseId, 'rejected', actor, { ar: `${org.ar} قدّمت طلب إعادة إسناد — السبب: ${reason.trim()}${info.ar} · يراجعه موظف وصل`, en: `${org.en} submitted a reassignment request — reason: ${reason.trim()}${info.en} · reviewed by WASL staff` }, false, t);
   }
   startRoutingReview(s, c, 'rejection', actor, reason, evidence, t);
 }
 
-/** After acceptance: ask WASL to review whether the case is within scope. Same centralized workflow as rejection. */
+/** After acceptance: ask WASL to review whether the case is within scope. Same centralized workflow as a reassignment request. */
 export function requestScopeReview(s: AppState, caseId: string, actor: Actor, reason: string, evidence?: string, when?: string) {
   const c = getCase(s, caseId); assertActive(c); assertResponsible(c, actor); assertPerm(actor, 'case.scope_review');
   if (!reason.trim()) throw new WaslError({ ar: 'سبب طلب المراجعة إلزامي', en: 'A reason is required' });
-  if (c.status === 'submitted') throw new WaslError({ ar: 'للحالات الجديدة استخدم «رفض الحالة»', en: 'For new cases use “Reject case”' });
+  if (c.status === 'submitted') throw new WaslError({ ar: 'للحالات الجديدة استخدم «طلب إعادة إسناد»', en: 'For new cases use “Request reassignment”' });
   if (openReview(c) || c.pendingTransfer) throw new WaslError({ ar: 'الحالة قيد مراجعة الاختصاص بالفعل', en: 'The case is already under routing review' });
   const t = at(s, when);
   const org = orgName(s, actor.orgId);
-  addEvent(s, caseId, 'scope_review_requested', actor, { ar: `${org.ar} طلبت مراجعة الاختصاص — السبب: ${reason.trim()}`, en: `${org.en} requested a scope review — reason: ${reason.trim()}` }, false, t);
+  addEvent(s, caseId, 'scope_review_requested', actor, { ar: `${org.ar} قدّمت طلب إعادة إسناد بعد القبول — السبب: ${reason.trim()} · يراجعه موظف وصل`, en: `${org.en} submitted a reassignment request after acceptance — reason: ${reason.trim()} · reviewed by WASL staff` }, false, t);
   startRoutingReview(s, c, 'scope_review', actor, reason, evidence, t);
 }
 
@@ -326,10 +326,10 @@ export function decideReview(s: AppState, caseId: string, reviewId: string, acto
   if (d.outcome === 'retain') {
     if (c.responsibleOrgId === 'wasl-ops') throw new WaslError({ ar: 'الحالة لم تُسند لأي جهة بعد؛ اختر جهة مؤهلة', en: 'The case has no organization yet — choose an eligible one' });
     r.status = 'decided'; r.decisions.push({ at: t, by: actor.name, outcome: 'retain', orgId: c.responsibleOrgId, justification: why });
-    addEvent(s, caseId, 'routing_decision', actor, { ar: `قرار المراجعة: تبقى الحالة لدى ${orgName(s, c.responsibleOrgId).ar} — ${why}`, en: `Review decision: the case stays with ${orgName(s, c.responsibleOrgId).en} — ${why}` }, false, t);
+    addEvent(s, caseId, 'routing_decision', actor, { ar: `إعادة إسناد غير مبررة: راجع موظف وصل السبب وتبقى الحالة لدى ${orgName(s, c.responsibleOrgId).ar} — ${why}`, en: `Unjustified reassignment: WASL staff reviewed the reason; the case stays with ${orgName(s, c.responsibleOrgId).en} — ${why}` }, false, t);
     notify(s, { recipient: c.responsibleOrgId, caseId, tone: 'warning', at: t,
-      title: { ar: `رُفض طلب إعادة الإسناد ${caseId}`, en: `Reassignment request declined ${caseId}` },
-      body: { ar: `تبقى الحالة لدى جهتكم. ${why}`, en: `The case stays with your organization. ${why}` } });
+      title: { ar: `إعادة إسناد غير مبررة ${caseId}`, en: `Unjustified reassignment ${caseId}` },
+      body: { ar: `راجع موظف وصل السبب، وتبقى الحالة لدى جهتكم. ${why}`, en: `WASL staff reviewed the reason; the case stays with your organization. ${why}` } });
     return;
   }
 
@@ -492,7 +492,7 @@ export function updateTask(s: AppState, caseId: string, taskId: string, actor: A
 /** Complete processing: resolution explanation + all mandatory tasks done. */
 export function resolve(s: AppState, caseId: string, actor: Actor, text: string, when?: string) {
   const c = getCase(s, caseId); assertResponsible(c, actor); assertActive(c); assertPerm(actor, 'case.resolve');
-  if (['home_internet', 'mobile_network'].includes(c.summary.service) && !roleCan(actor.role, 'case.resolve.technical'))
+  if (['home_internet', 'mobile_network', 'enterprise'].includes(c.summary.service) && !roleCan(actor.role, 'case.resolve.technical'))
     throw new WaslError({ ar: 'الحالات الفنية تُحل لدى مقدم الخدمة', en: 'Technical cases are resolved by the service provider' });
   if (c.status !== 'in_progress') throw new WaslError({ ar: 'ابدأ المعالجة أولًا', en: 'Start processing first' });
   if (openReview(c) || c.pendingTransfer) throw new WaslError({ ar: 'لا يمكن إكمال المعالجة أثناء مراجعة الاختصاص', en: 'Processing cannot be completed during a routing review' });
@@ -527,7 +527,8 @@ export function customerAddInfo(s: AppState, caseId: string, actor: Actor, text:
   const c = getCase(s, caseId); assertOwner(c, actor); assertActive(c);
   const v = text.trim();
   if (!v) throw new WaslError({ ar: 'اكتب المعلومة التي تريد إضافتها', en: 'Write the information you want to add' });
-  addEvent(s, caseId, 'progress_update', actor, { ar: `أضاف العميل معلومة: ${v}`, en: `The customer added information: ${v}` }, true, when);
+  const gov = actor.role === 'government';
+  addEvent(s, caseId, 'progress_update', actor, gov ? { ar: `أضاف فريق تقنية المعلومات في الجهة معلومة: ${v}`, en: `The entity’s IT team added information: ${v}` } : { ar: `أضاف العميل معلومة: ${v}`, en: `The customer added information: ${v}` }, true, when);
   notify(s, { recipient: c.responsibleOrgId, caseId, tone: 'info', at: when,
     title: { ar: `معلومة جديدة من العميل على ${caseId}`, en: `New customer information on ${caseId}` }, body: { ar: v, en: v } });
 }
@@ -550,7 +551,7 @@ export function markOverdue(s: AppState, c: CaseRecord, when?: string) {
   const now = at(s, when);
   c.overdue = true;
   const org = orgName(s, c.responsibleOrgId);
-  addEvent(s, c.id, 'overdue', SYSTEM, { ar: `تجاوزت ${org.ar} المهلة المحددة دون إغلاق الحالة`, en: `${org.en} exceeded the assigned deadline` }, true, now);
+  addEvent(s, c.id, 'overdue', SYSTEM, { ar: `تجاوزت ${org.ar} مهلة الحل المحددة دون إغلاق الحالة`, en: `${org.en} exceeded the assigned deadline` }, true, now);
   notify(s, { recipient: c.responsibleOrgId, caseId: c.id, tone: 'critical', at: now,
     title: { ar: `تجاوز المهلة: ${c.id}`, en: `Deadline exceeded: ${c.id}` }, body: { ar: 'تم تصعيد الحالة إلى الجهة المنظمة.', en: 'The case was escalated to the regulator.' } });
   if (!c.escalated) {

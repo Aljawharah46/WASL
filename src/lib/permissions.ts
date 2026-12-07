@@ -24,6 +24,8 @@ export const MATRIX: Record<Role, Perm[]> = {
   intermediary: ORG_BASE,
   operations: ['routing.review', 'oversight.view'],
   regulator: ['escalation.review', 'oversight.view'],
+  // government IT staff raise and follow their entity's cases; they never act on provider workflows
+  government: [],
 };
 
 export const roleCan = (role: Role | 'system' | undefined, p: Perm) => role === 'system' || (!!role && MATRIX[role].includes(p));
@@ -49,7 +51,7 @@ export function visibleCasesForOrg(s: AppState, orgId?: string) {
 /** Technical services cannot be closed by a mediation platform — they must reach the provider. */
 export function canResolve(user: User | null | undefined, c: CaseRecord) {
   if (!can(user, 'case.resolve') || user?.orgId !== c.responsibleOrgId) return false;
-  if (['home_internet', 'mobile_network'].includes(c.summary.service) && !can(user, 'case.resolve.technical')) return false;
+  if (['home_internet', 'mobile_network', 'enterprise'].includes(c.summary.service) && !can(user, 'case.resolve.technical')) return false;
   return true;
 }
 

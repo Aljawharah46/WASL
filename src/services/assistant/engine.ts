@@ -291,8 +291,8 @@ function ack(captured: string[], st: EngineState, ctx: EngineContext): string {
 /* --------------------------------- driver --------------------------------- */
 export function greeting(ctx: EngineContext) {
   return ctx.lang === 'ar'
-    ? `هلا ${ctx.customerName.split(' ')[0]}، معك مساعد وصل. علّمني وش المشكلة اللي تواجهك، وتكلّم براحتك بدون أي مصطلحات تقنية.`
-    : `Hello ${ctx.customerName.split(' ')[0]}, I’m the WASL assistant. Describe your problem in your own words — no technical terms needed.`;
+    ? `ياهلا فيك ${ctx.customerName.split(' ')[0]}، معك مساعد وصل. وش المشكلة اللي تواجهك اليوم؟ تكلّم براحتك بدون أي مصطلحات تقنية.`
+    : `Hello ${ctx.customerName.split(' ')[0]}, I’m the WASL assistant. What problem are you facing today? Describe it in your own words — no technical terms needed.`;
 }
 
 export function step(prev: EngineState, text: string, ctx: EngineContext): EngineReply {
@@ -348,12 +348,14 @@ export function buildSummary(st: EngineState, ctx: EngineContext): CaseSummary {
         mobile_network: symptom === 'full_outage' ? 'انعدام تغطية شبكة الجوال' : symptom === 'intermittent' ? 'انقطاع المكالمات على شبكة الجوال' : 'ضعف خدمة شبكة الجوال',
         billing: 'اعتراض على رسوم في الفاتورة',
         other: 'مشكلة في خدمة اتصالات',
+        enterprise: 'عطل في اتصال جهة حكومية',
       }
     : {
         home_internet: symptom === 'degraded' ? 'Slow home internet' : recurring ? 'Recurring home internet outage' : 'Home internet outage',
         mobile_network: symptom === 'full_outage' ? 'No mobile coverage' : symptom === 'intermittent' ? 'Dropped calls on mobile network' : 'Degraded mobile service',
         billing: 'Disputed charge on bill',
         other: 'Telecom service issue',
+        enterprise: 'Government connectivity fault',
       };
 
   const symptomTxt = symptom && symptom !== 'billing'

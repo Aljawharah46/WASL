@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, LogIn, UserPlus, UserRound } from 'lucide-react';
+import { Building2, Landmark, Lock, LogIn, UserPlus, UserRound } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../../app/providers';
 import { Alert, Button, Field, Select } from '../../components/ui';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../data/orgs';
@@ -8,6 +8,8 @@ import { REGIONS } from '../../lib/labels';
 import { WaslError } from '../../services';
 import type { Region, Role } from '../../types';
 import { cn } from '../../lib/utils';
+import { GOV_ACCOUNTS, GOV_DEMO } from '../../data/gov';
+import { GovSecurityNote } from '../../layouts/Layouts';
 
 function AuthFrame({ icon, title, sub, children, aside, tone = 'light' }: { icon: ReactNode; title: string; sub: string; children: ReactNode; aside?: ReactNode; tone?: 'light' | 'dark' }) {
   return (
@@ -183,8 +185,103 @@ export function OrgLogin() {
         { email: DEMO_ACCOUNTS.intermediary, label: t('عبدالله — منصة رابط (وساطة)', 'Abdullah — Rabet (mediation)') },
         { email: 'care@ofoq.demo', label: t('ماجد — أفق موبايل', 'Majed — Ofoq Mobile') },
         { email: 'care@madar.demo', label: t('سلطان — مدار نت', 'Sultan — Madar Net') },
+        { email: 'noc@prov-a.demo', label: t('فهد — مزود (أ) لاتصال الجهات الحكومية', 'Fahd — Provider (A), government connectivity') },
+        { email: 'noc@prov-b.demo', label: t('ريم — مزود (ب) لاتصال الجهات الحكومية', 'Reem — Provider (B), government connectivity') },
+        { email: 'noc@prov-c.demo', label: t('ماجد — مزود (ج) لاتصال الجهات الحكومية', 'Majed — Provider (C), government connectivity') },
       ]} />}>
       <LoginForm form={form} cta={t('دخول الموظف', 'Staff sign in')} />
+    </AuthFrame>
+  );
+}
+
+/**
+ * Government portal sign-in: entity code + employee ID + password, then a one-time code.
+ * PROTOTYPE: the code is generated and shown in the browser — this is not real security.
+ */
+export function GovLogin() {
+  const { t, l, announce } = usePrefs();
+  const { login } = useAuth();
+  const nav = useNavigate();
+  const loc = useLocation() as { state?: { from?: string } };
+  const [step, setStep] = useState<'creds' | 'otp'>('creds');
+  const [code, setCode] = useState('');
+  const [empId, setEmpId] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [sent, setSent] = useState('');
+  const [errs, setErrs] = useState<{ code?: string; empId?: string; password?: string; otp?: string }>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const email = GOV_ACCOUNTS[`${code.trim().toUpperCase()}|${empId.trim().toUpperCase()}`];
+
+  const submitCreds = async (e: FormEvent) => {
+    e.preventDefault();
+    const fe: typeof errs = {};
+    if (!code.trim()) fe.code = t('أدخل رمز الجهة', 'Enter the entity code');
+    if (!empId.trim()) fe.empId = t('أدخل الرقم الوظيفي', 'Enter your employee ID');
+    if (!password) fe.password = t('أدخل كلمة المرور', 'Enter your password');
+    setErrs(fe); setError('');
+    if (fe.code || fe.empId || fe.password) { announce(t('يوجد حقول مطلوبة', 'Some required fields are empty'), true); return; }
+    if (!email) { setError(t('رمز الجهة أو الرقم الوظيفي أو كلمة المرور غير صحيحة', 'Incorrect entity code, employee ID or password')); return; }
+    setSent(String(Math.floor(100000 + Math.random() * 900000)));
+    setStep('otp');
+    announce(t('تم إرسال رمز التحقق', 'A verification code was sent'));
+  };
+
+  const submitOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otp.trim())) { setErrs({ otp: t('أدخل رمز التحقق المكوّن من 6 أرقام', 'Enter the 6-digit verification code') }); return; }
+    if (otp.trim() !== sent) { setErrs({ otp: t('رمز التحقق غير صحيح', 'Incorrect verification code') }); return; }
+    setBusy(true); setError('');
+    try {
+      const u = await login(email, password);
+      if (u.role !== 'government') { setError(t('هذا الحساب لا يتبع البوابة الحكومية.', 'This account does not belong to the government portal.')); return; }
+      announce(t(`مرحبًا ${u.name}`, `Welcome ${u.name}`));
+      nav(loc.state?.from?.startsWith('/government') ? loc.state.from : '/government', { replace: true });
+    } catch (err) {
+      setStep('creds'); setOtp('');
+      setError(err instanceof WaslError ? l(err.msg) : t('تعذّر تسجيل الدخول', 'Could not sign in'));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <AuthFrame tone="dark" icon={<Landmark className="size-6" />} title={t('البوابة الحكومية', 'Government Portal')}
+      sub={t('لفرق تقنية المعلومات في الجهات الحكومية: رفع أعطال الاتصال في مواقع الجهة ومتابعتها مع مزودي الخدمة.', 'For IT teams of government entities: report connectivity faults at the entity’s sites and follow them with the providers.')}
+      aside={(
+        <div className="rounded-2xl border-2 border-dashed border-high/50 bg-surface p-4">
+          <p className="font-bold text-high">{t('حساب العرض التجريبي', 'Demonstration account')}</p>
+          <p className="mt-1 text-sm text-ink-muted">{t('جهة خيالية: مستشفى حكومي تجريبي. الدخول التجريبي ليس أمانًا حقيقيًا.', 'Fictional entity: Demo Government Hospital. Demo sign-in is not real security.')}</p>
+          <button type="button" onClick={() => { setCode(GOV_DEMO.code); setEmpId(GOV_DEMO.employeeId); setPassword(DEMO_PASSWORD); setStep('creds'); }}
+            className="mt-3 w-full rounded-xl border border-line px-3 py-2.5 text-start hover:bg-sky-50">
+            <span className="block text-sm font-bold text-navy">{t('فريق تقنية المعلومات — مستشفى حكومي تجريبي', 'IT team — Demo Government Hospital')}</span>
+            <span className="block text-xs text-ink-muted ltr-text num">{GOV_DEMO.code} · {GOV_DEMO.employeeId}</span>
+          </button>
+          <p className="mt-2 text-xs text-ink-muted">{t('اختيار الحساب يملأ النموذج تلقائيًا.', 'Choosing the account fills the form.')}</p>
+        </div>
+      )}>
+      {error && <Alert tone="critical" className="mb-4">{error}</Alert>}
+      {step === 'creds' ? (
+        <form onSubmit={submitCreds} noValidate className="space-y-4">
+          <Field label={t('رمز الجهة', 'Entity code')} dir="ltr" autoComplete="organization" value={code} onChange={(e) => setCode(e.target.value)} error={errs.code} required />
+          <Field label={t('الرقم الوظيفي', 'Employee ID')} dir="ltr" autoComplete="username" value={empId} onChange={(e) => setEmpId(e.target.value)} error={errs.empId} required />
+          <Field label={t('كلمة المرور', 'Password')} type="password" dir="ltr" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={errs.password} required />
+          <Button type="submit" size="lg" className="w-full" icon={<LogIn className="size-5" aria-hidden />}>{t('متابعة', 'Continue')}</Button>
+        </form>
+      ) : (
+        <form onSubmit={submitOtp} noValidate className="space-y-4">
+          <p className="text-ink">{t('أدخل رمز التحقق المرسل إلى جوالك المسجل لدى الجهة.', 'Enter the verification code sent to the mobile registered with your entity.')}</p>
+          <Field label={t('رمز التحقق (OTP)', 'Verification code (OTP)')} dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+            value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} error={errs.otp} required autoFocus />
+          <p className="rounded-lg border border-dashed border-line-strong p-3 text-sm text-ink-muted" role="note">
+            {t('عرض تجريبي — لا تُرسل رسائل حقيقية. الرمز:', 'Demo — no real SMS is sent. Code:')} <span className="num font-bold text-navy" dir="ltr">{sent}</span>
+          </p>
+          <Button type="submit" size="lg" className="w-full" loading={busy} icon={<Lock className="size-5" aria-hidden />}>{t('تحقق ودخول', 'Verify & sign in')}</Button>
+          <button type="button" onClick={() => { setStep('creds'); setOtp(''); setErrs({}); }} className="min-h-11 w-full text-sm font-medium text-secondary underline-offset-4 hover:underline">
+            {t('رجوع', 'Back')}
+          </button>
+        </form>
+      )}
+      <GovSecurityNote className="mt-6 border-t border-line pt-4" />
     </AuthFrame>
   );
 }

@@ -6,12 +6,15 @@
   "description": "WASL (وصل) — telecom support orchestration prototype (hackathon demo, fictional data)",
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc -p tsconfig.json",
-    "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.server.json && vite build",
+    "preview": "vite preview",
+    "test:ai": "node scripts/test-ai.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
+    "@google/genai": "3.7.0",
+    "d3-geo": "^3.1.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.88.0",
@@ -22,6 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/d3-geo": "^3.1.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

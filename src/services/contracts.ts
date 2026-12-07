@@ -44,7 +44,7 @@ export interface PriorityService {
 export interface RoutingService {
   /** confident = false means the responsible organization could not be determined reliably (WASL operations review). */
   route(summary: CaseSummary, incident: Incident | undefined, orgs: Organization[]): RoutingDecision & { requiredAction: L; confident: boolean };
-  /** Central recommendation after a rejection or scope-review request. Never proposes an intermediary automatically. */
+  /** Central recommendation after a reassignment request. Never proposes an intermediary automatically. */
   recommendAfterRejection(state: AppState, c: CaseRecord, text: string, fromOrgId: string): RoutingRecommendation;
   /** Which organization should receive a collaboration request (never the requester). */
   recommendCollaboration(state: AppState, c: CaseRecord, text: string, fromOrgId: string): RoutingRecommendation;
@@ -59,6 +59,8 @@ export interface NotificationService {
 
 export interface CaseService {
   createFromSummary(input: { customer: User; summary: CaseSummary; conversation: ChatMessage[]; channel: Channel }): CaseRecord;
+  /** Government portal: create a case for a site/service of the signed-in entity (prototype). */
+  createGovCase(input: import('./mock/govOps').GovCaseInput): CaseRecord;
   /** Accept a newly assigned case (or a proposed reassignment). `confirmed` = the single scope confirmation. */
   accept(caseId: string, actor: Actor, confirmed: boolean): void;
   /** Reject with a mandatory reason. The organization never chooses the next owner. */

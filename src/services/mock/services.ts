@@ -2,6 +2,7 @@ import type { AppState, User } from '../../types';
 import type { AssistantService, AuthService, CaseService, NotificationService } from '../contracts';
 import { store } from '../../store/store';
 import * as ops from './caseOps';
+import { createGovCase } from './govOps';
 import { buildSummary, greeting, step } from '../assistant/engine';
 import { uid } from '../../lib/utils';
 
@@ -10,8 +11,20 @@ export const caseService: CaseService = {
   createFromSummary({ customer, summary, conversation, channel }) {
     let created!: ReturnType<typeof ops.createCase>;
     store.update((s) => {
+      // Duplicate protection: a draft can be approved exactly once (approving deletes it).
+      if (!s.drafts[customer.id]) throw new ops.WaslError({ ar: 'تم اعتماد هذا الملخص مسبقًا أو لم يعد متاحًا.', en: 'This summary was already approved or is no longer available.' });
       created = ops.createCase(s, { customerId: customer.id, summary, conversation, channel });
       delete s.drafts[customer.id];
+    });
+    return created;
+  },
+  createGovCase(input) {
+    let created!: ReturnType<typeof ops.createCase>;
+    store.update((s) => {
+      const u = s.users.find((x) => x.id === input.userId);
+      // service-layer check (prototype): only the entity's own government account can raise its cases
+      if (!u || u.role !== 'government' || u.orgId !== input.entityId) throw new ops.WaslError({ ar: 'لا تملك صلاحية رفع حالة لهذه الجهة', en: 'You cannot raise a case for this entity' });
+      created = createGovCase(s, input);
     });
     return created;
   },

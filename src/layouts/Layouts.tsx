@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  PersonStanding, Bell, Building2, ChevronDown, ClipboardList, FileText, FlaskConical, Gauge, Home, Inbox, Languages, LogOut,
-  MessageCircle, Network, Settings, ShieldCheck, UserRound, Mic, ShieldAlert, ListChecks,
+  PersonStanding, Bell, ChevronDown, FileText, FlaskConical, Home, Inbox, Languages, LogOut,
+  History, Settings, UserRound, ListChecks, MapPin, FilePlus2, BarChart3, Lock, Landmark, Scale,
 } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../app/providers';
 import { useAppState } from '../store/store';
@@ -30,7 +30,7 @@ function useRouteFocus() {
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    const h = document.querySelector<HTMLElement>('main h1');
+    const h = document.querySelector<HTMLElement>('main h1, h1[data-page-title]');
     if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: false }); }
     window.scrollTo({ top: 0 });
   }, [pathname]);
@@ -67,10 +67,11 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
   const { user } = useAuth();
   const loc = useLocation();
   if (!user) {
-    const to = roles.includes('regulator') || roles.includes('operations') ? '/cst-portal' : roles.includes('customer') ? '/login' : '/org/login';
+    const to = roles.includes('regulator') || roles.includes('operations') ? '/cst-portal' : roles.includes('customer') ? '/login' : roles.includes('government') ? '/government/login' : '/org/login';
     return <Navigate to={to} replace state={{ from: loc.pathname }} />;
   }
-  if (!roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
+  // the government portal has its own sign-in: another role opening it is sent there, not to its own home
+  if (!roles.includes(user.role)) return <Navigate to={roles.includes('government') ? '/government/login' : homeFor(user.role)} replace />;
   return <>{children}</>;
 }
 
@@ -120,9 +121,14 @@ function UserMenu({ dark }: { dark?: boolean }) {
       {open && (
         <div className="absolute end-0 top-13 z-50 w-60 rounded-2xl border border-line bg-surface p-2 text-ink shadow-[var(--shadow-raised)]">
           {user.role === 'customer' && (
-            <Link to="/app/settings" onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-sky-50">
-              <Settings className="size-4" aria-hidden />{t('الملف الشخصي والإعدادات', 'Profile & settings')}
-            </Link>
+            <>
+              <Link to="/app/profile" onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-sky-50">
+                <UserRound className="size-4" aria-hidden />{t('الملف الشخصي', 'Profile')}
+              </Link>
+              <Link to="/app/settings" onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 rounded-lg px-3 hover:bg-sky-50">
+                <Settings className="size-4" aria-hidden />{t('الإعدادات', 'Settings')}
+              </Link>
+            </>
           )}
           <button type="button" onClick={() => { setOpen(false); setPrefs({ demoPanel: true }); window.dispatchEvent(new Event(DEMO_OPEN)); }}
             className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-high hover:bg-high-bg">
@@ -215,7 +221,7 @@ function useHeaderHeight() {
   return ref;
 }
 
-function PortalShell({ nav, children, label, tone = 'light', recipients, base, bellCount, sub }: { nav: NavItem[]; children: ReactNode; label: string; tone?: 'light' | 'dark'; recipients: string[]; base: string; bellCount: number; sub?: ReactNode }) {
+function PortalShell({ nav, children, label, tone = 'light', recipients, base, bellCount, sub, footer }: { nav: NavItem[]; children: ReactNode; label: string; tone?: 'light' | 'dark'; recipients: string[]; base: string; bellCount: number; sub?: ReactNode; footer?: ReactNode }) {
   const { t } = usePrefs();
   useRouteFocus();
   const head = useHeaderHeight();
@@ -253,6 +259,7 @@ function PortalShell({ nav, children, label, tone = 'light', recipients, base, b
         </nav>
       </header>
       <main id="main" className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6">{children}</main>
+      {footer}
     </div>
   );
 }
@@ -263,11 +270,12 @@ export function CustomerLayout() {
   const unread = useUnread(user ? [user.id] : []);
   const nav: NavItem[] = [
     { to: '/app', end: true, label: t('الرئيسية', 'Home'), icon: <Home className="size-4" aria-hidden /> },
-    { to: '/app/assistant', label: t('مساعد وصل', 'WASL Assistant'), icon: <MessageCircle className="size-4" aria-hidden /> },
-    { to: '/app/voice', label: t('المساعد الصوتي', 'Voice assistant'), icon: <Mic className="size-4" aria-hidden /> },
-    { to: '/app/cases', label: t('حالاتي', 'My cases'), icon: <FileText className="size-4" aria-hidden /> },
+    // the written & voice assistants are reached only from the two cards on the home page
+    { to: '/app/cases', end: true, label: t('الحالات النشطة', 'Active cases'), icon: <FileText className="size-4" aria-hidden /> },
+    { to: '/app/cases/previous', label: t('الحالات السابقة', 'Previous cases'), icon: <History className="size-4" aria-hidden /> },
     { to: '/app/notifications', label: t('الإشعارات', 'Notifications'), icon: <Bell className="size-4" aria-hidden />, badge: unread },
-    { to: '/app/settings', label: t('الملف والإعدادات', 'Profile & settings'), icon: <UserRound className="size-4" aria-hidden /> },
+    { to: '/app/profile', label: t('الملف الشخصي', 'Profile'), icon: <UserRound className="size-4" aria-hidden /> },
+    { to: '/app/settings', label: t('الإعدادات', 'Settings'), icon: <Settings className="size-4" aria-hidden /> },
   ];
   return (
     <RequireRole roles={['customer']}>
@@ -299,6 +307,80 @@ export function OrgLayout() {
   );
 }
 
+/** Per-route header of the oversight dashboard. Pages with their own <h1> (legacy tools) get a plain caption. */
+function useRegulatorMeta() {
+  const { t } = usePrefs();
+  const { pathname } = useLocation();
+  const p = pathname.replace(/\/+$/, '');
+  const M: Record<string, [string, string]> = {
+    '/regulator': [t('لوحة الرقابة · الجهة التنظيمية', 'Oversight dashboard · Regulator'), t('نظرة وطنية على أداء الجهات واستمرارية الخدمة', 'A national view of entity performance and service continuity')],
+    '/regulator/map': [t('خريطة البلاغات', 'Reports map'), t('كثافة البلاغات المتكررة حسب المنطقة ونوع المشكلة والجهة', 'Density of recurring reports by region, issue type and entity')],
+    '/regulator/alerts': [t('تنبيهات الرقابة', 'Oversight alerts'), t('تجاوز مهلة الحل، وتجاوز مهلة الاستلام، والارتفاعات غير الطبيعية فقط', 'Resolution overdue, acceptance overdue and abnormal spikes only')],
+    '/regulator/ranking': [t('ترتيب أداء مقدمي الخدمة', 'Service provider performance ranking'), t('مقارنة أداء الجهات المرتبطة بمعايير موحدة', 'Comparing linked entities against unified criteria')],
+    '/regulator/shared': [t('الحالات المشتركة', 'Shared cases'), t('حالات مقسّمة بين منصة وساطة ومزود خدمة مع حالة كل جزء بالتوازي', 'Cases split between a mediation platform and a provider, each part tracked in parallel')],
+    '/regulator/reports': [t('التقارير', 'Reports'), t('تقارير شهرية وربعية جاهزة للتحميل', 'Monthly and quarterly reports ready to download')],
+  };
+  const m = M[p];
+  return m ? { title: m[0], sub: m[1], h1: true } : { title: t('لوحة الرقابة والتشغيل', 'Oversight & operations'), sub: '', h1: false };
+}
+
+function RegulatorShell({ nav, tools, recipients, bellCount, children }: { nav: NavItem[]; tools: NavItem[]; recipients: string[]; bellCount: number; children: ReactNode }) {
+  const { t } = usePrefs();
+  useRouteFocus();
+  const head = useHeaderHeight();
+  const meta = useRegulatorMeta();
+  const link = (n: NavItem) => (
+    <li key={n.to}>
+      <NavLink to={n.to} end={n.end}
+        className={({ isActive }) => cn('flex min-h-11 items-center gap-3 whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors',
+          isActive ? 'bg-white/12 text-white' : 'text-brand-lteal hover:bg-white/6 hover:text-white')}>
+        {({ isActive }) => (<>
+          <span aria-hidden className={cn('size-1.5 shrink-0', isActive ? 'bg-brand-lteal' : 'bg-current opacity-50')} />
+          <span className="flex-1">{n.label}</span>
+          {!!n.badge && <span className="num rounded-full bg-critical px-1.5 text-xs text-white">{n.badge}</span>}
+        </>)}
+      </NavLink>
+    </li>
+  );
+  return (
+    <div className="min-h-dvh lg:flex">
+      <SkipLink />
+      <aside className="bg-brand-navy text-white lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col">
+        <div className="flex items-center gap-3 px-5 py-4 lg:block lg:py-6">
+          <Link to="/regulator" aria-label={t('النظرة العامة', 'Overview')}><Logo variant="light" size="sm" /></Link>
+          <p className="text-sm font-semibold text-brand-lteal lg:mt-3">{t('لوحة الرقابة والتشغيل', 'Oversight & operations')}</p>
+        </div>
+        <nav aria-label={t('تنقل لوحة الرقابة والتشغيل', 'Oversight & operations navigation')} className="px-3 pb-3 lg:flex-1 lg:overflow-y-auto">
+          <ul className="flex gap-1 overflow-x-auto lg:block lg:space-y-1 lg:overflow-visible">{nav.map(link)}</ul>
+          <p className="mt-6 hidden px-3 pb-2 text-xs font-semibold text-brand-lteal/80 lg:block">{t('أدوات التشغيل', 'Operations tools')}</p>
+          <ul className="mt-1 flex gap-1 overflow-x-auto lg:block lg:space-y-1 lg:overflow-visible">{tools.map(link)}</ul>
+        </nav>
+        <p className="hidden border-t border-white/10 px-5 py-4 text-xs leading-relaxed text-brand-lteal lg:block">
+          {t('بيانات مجمّعة ومجهولة الهوية · بدون أي بيانات شخصية للعملاء', 'Aggregated, anonymized data · no personal customer data')}
+        </p>
+      </aside>
+      <div className="min-w-0 flex-1 bg-canvas">
+        <header ref={head} className="sticky top-0 z-40 border-b border-line bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+            <div className="min-w-0">
+              {meta.h1 ? <h1 data-page-title className="text-xl font-bold text-brand-navy">{meta.title}</h1> : <p className="text-xl font-bold text-brand-navy">{meta.title}</p>}
+              {meta.sub && <p className="mt-0.5 text-sm text-ink-muted">{meta.sub}</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge tone="high" className="me-2">{t('بيانات تجريبية', 'Demo data')}</Badge>
+              <A11yHeaderButton />
+              <LangToggle />
+              <NotificationBell recipients={recipients} base="/regulator" count={bellCount} />
+              <UserMenu />
+            </div>
+          </div>
+        </header>
+        <main id="main" className="mx-auto max-w-[1400px] px-4 py-6 sm:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
+
 /** Oversight & operations portal — shared components, separate permissions for WASL operations and regulatory reviewers. */
 export function RegulatorLayout() {
   const { t } = usePrefs();
@@ -312,16 +394,66 @@ export function RegulatorLayout() {
     ? s.cases.filter((c) => c.status !== 'resolved' && (c.reviews ?? []).some((r) => r.status === 'pending')).length
     : s.cases.filter((c) => c.escalated && !c.escalationReviewed && c.status !== 'resolved').length;
   const nav: NavItem[] = [
-    { to: '/regulator', end: true, label: t('نظرة عامة', 'Overview'), icon: <Gauge className="size-4" aria-hidden /> },
-    { to: '/regulator/review', label: t('المراجعة والتصعيد', 'Review & escalation'), icon: <ShieldAlert className="size-4" aria-hidden />, badge: pending },
-    { to: '/regulator/providers', label: t('أداء الجهات', 'Organization performance'), icon: <Building2 className="size-4" aria-hidden /> },
-    { to: '/regulator/cases', label: t('الحالات', 'Cases'), icon: <ClipboardList className="size-4" aria-hidden /> },
-    { to: '/regulator/incidents', label: t('الأعطال المشتركة', 'Shared incidents'), icon: <Network className="size-4" aria-hidden /> },
+    { to: '/regulator', end: true, label: t('النظرة العامة', 'Overview'), icon: null },
+    { to: '/regulator/map', label: t('خريطة البلاغات', 'Reports map'), icon: null },
+    { to: '/regulator/alerts', label: t('تنبيهات الرقابة', 'Oversight alerts'), icon: null },
+    { to: '/regulator/ranking', label: t('ترتيب أداء مقدمي الخدمة', 'Provider performance ranking'), icon: null },
+    { to: '/regulator/shared', label: t('الحالات المشتركة', 'Shared cases'), icon: null },
+    { to: '/regulator/reports', label: t('التقارير', 'Reports'), icon: null },
+  ];
+  const tools: NavItem[] = [
+    { to: '/regulator/review', label: ops ? t('مراجعة طلبات إعادة الإسناد', 'Reassignment request review') : t('المراجعة والتصعيد', 'Review & escalation'), icon: null, badge: pending },
+    { to: '/regulator/cases', label: t('سجل الحالات', 'Case records'), icon: null },
+    { to: '/regulator/incidents', label: t('الأعطال المشتركة', 'Shared incidents'), icon: null },
   ];
   return (
     <RequireRole roles={['regulator', 'operations']}>
-      <PortalShell tone="dark" nav={nav} label={t('تنقل بوابة الرقابة والتشغيل', 'Oversight & operations navigation')} recipients={recipients} base="/regulator" bellCount={unread}
-        sub={<span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4" aria-hidden />{ops ? t('عمليات وصل — مراجعة الاختصاص', 'WASL operations — routing review') : t('مراجع تنظيمي — الرقابة والتصعيد', 'Regulatory reviewer — oversight & escalation')}</span>}>
+      <RegulatorShell nav={nav} tools={tools} recipients={recipients} bellCount={unread}>
+        <Outlet />
+      </RegulatorShell>
+    </RequireRole>
+  );
+}
+
+/** The note shown on the government sign-in page and in the portal footer. */
+export function GovSecurityNote({ className }: { className?: string }) {
+  const { t } = usePrefs();
+  return (
+    <p className={cn('flex items-center gap-2 text-sm font-medium text-navy', className)}>
+      <Lock className="size-4 shrink-0" aria-hidden />
+      {t('بيانات الجهات الحكومية مصنفة ومحمية بصلاحيات وصول مقيدة', 'Government entity data is classified and protected by restricted access permissions')}
+    </p>
+  );
+}
+
+/** Government portal — IT teams of (fictional) government entities raise and follow connectivity cases for their sites. */
+export function GovLayout() {
+  const { t } = usePrefs();
+  const { user } = useAuth();
+  const s = useAppState();
+  const recipients = user ? [user.id] : [];
+  const unread = useUnread(recipients);
+  const entity = (s.gov ?? []).find((e) => e.id === user?.orgId);
+  const nav: NavItem[] = [
+    { to: '/government', end: true, label: t('الرئيسية', 'Home'), icon: <Home className="size-4" aria-hidden /> },
+    { to: '/government/sites', label: t('مواقع الجهة', 'Entity sites'), icon: <MapPin className="size-4" aria-hidden /> },
+    { to: '/government/new', label: t('رفع حالة', 'Raise a case'), icon: <FilePlus2 className="size-4" aria-hidden /> },
+    { to: '/government/cases', label: t('حالاتي', 'My cases'), icon: <FileText className="size-4" aria-hidden /> },
+    { to: '/government/providers', label: t('مقارنة المزودين', 'Provider comparison'), icon: <Scale className="size-4" aria-hidden /> },
+    { to: '/government/reports', label: t('التقارير', 'Reports'), icon: <BarChart3 className="size-4" aria-hidden /> },
+  ];
+  return (
+    <RequireRole roles={['government']}>
+      <PortalShell nav={nav} label={t('تنقل البوابة الحكومية', 'Government portal navigation')} recipients={recipients} base="/government" bellCount={unread}
+        sub={<span className="inline-flex items-center gap-2"><Landmark className="size-4" aria-hidden />{entity ? t(entity.name.ar, entity.name.en) : t('البوابة الحكومية', 'Government portal')}<Badge tone="teal">{t('فريق تقنية المعلومات', 'IT team')}</Badge></span>}
+        footer={(
+          <footer className="border-t border-line bg-surface">
+            <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
+              <GovSecurityNote />
+              <p className="text-xs text-ink-muted">{t('نموذج أولي — جميع الجهات والمواقع والعقود خيالية.', 'Prototype — all entities, sites and contracts are fictional.')}</p>
+            </div>
+          </footer>
+        )}>
         <Outlet />
       </PortalShell>
     </RequireRole>

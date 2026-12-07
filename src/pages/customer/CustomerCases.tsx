@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, FileText, MessageSquarePlus, MessageSquareText, Search, Star } from 'lucide-react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AlarmClock, ArrowRight, ChevronLeft, FilePlus2, FileText, MessageSquarePlus, MessageSquareText, Search, Star } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
-import { Alert, Button, Card, EmptyState, LinkButton, StatusBadge, Tabs, TextArea } from '../../components/ui';
+import { Alert, Badge, Button, Card, EmptyState, LinkButton, StatusBadge, Tabs, TextArea } from '../../components/ui';
+import { entityProviders, govEntity, slaProgress } from '../../services/mock/govOps';
+import { ProviderFilter } from '../gov/GovPages';
+import { arHours } from '../../lib/labels';
 import { SummaryBlock, Timeline } from '../../components/case/CaseParts';
 import { CasePassport } from '../../components/case/CasePassport';
 import { orgName, WaslError } from '../../services/mock/caseOps';
@@ -32,7 +35,7 @@ export function useMyCases() {
 
 /* ------------------------------------------------------------ list row */
 function CaseListRow({ c, s, to, selected }: { c: CaseRecord; s: AppState; to: string; selected?: boolean }) {
-  const { l, prefs } = usePrefs();
+  const { t, l, prefs } = usePrefs();
   return (
     <li>
       <Link to={to} replace={selected !== undefined} aria-current={selected ? 'true' : undefined}
@@ -44,8 +47,9 @@ function CaseListRow({ c, s, to, selected }: { c: CaseRecord; s: AppState; to: s
             <span className="ltr-text num shrink-0 text-sm font-bold text-teal-600">{c.id}</span>
             <span className="truncate font-bold text-navy">{c.summary.title}</span>
           </span>
+          {c.gov?.critical && <span className="mt-1 inline-flex"><Badge tone="critical">{t('خدمة حرجة', 'Critical service')}</Badge></span>}
           <span className="mt-0.5 block truncate text-sm text-ink-muted">
-            {l(orgName(s, c.responsibleOrgId))} <span aria-hidden>·</span> {fmtRelative(c.lastUpdateAt, prefs.lang)}
+            {c.gov && t('المزود: ', 'Provider: ')}{l(orgName(s, c.gov ? c.summary.providerId ?? c.responsibleOrgId : c.responsibleOrgId))} <span aria-hidden>·</span> {fmtRelative(c.lastUpdateAt, prefs.lang)}
           </span>
         </span>
         <span className="hidden shrink-0 sm:inline-flex"><StatusBadge status={c.status} /></span>
@@ -61,25 +65,43 @@ function CaseListRow({ c, s, to, selected }: { c: CaseRecord; s: AppState; to: s
  * Desktop (≥1024px): list (≈40%) beside a details panel (≈60%); selecting a row swaps the panel in place (?id=).
  * Mobile: full-screen list; a row opens /app/cases/:id as a full details page with a back link.
  */
-export function CustomerCases() {
+const PATHS = {
+  customer: { active: '/app/cases', previous: '/app/cases/previous', one: '/app/cases', create: '/app/assistant' },
+  gov: { active: '/government/cases', previous: '/government/cases/previous', one: '/government/cases', create: '/government/new' },
+} as const;
+
+/** Shared by the customer portal and the government portal (same master/detail and passport). */
+export function CustomerCases({ view, portal = 'customer' }: { view?: 'active' | 'previous'; portal?: 'customer' | 'gov' }) {
+  const LIST_PATH = PATHS[portal];
   const { t } = usePrefs();
   const { id } = useParams();
-  const [sp, setSp] = useSearchParams();
+  const [sp] = useSearchParams();
+  const navigate = useNavigate();
   const desktop = useMedia('(min-width: 1024px)');
   const { s, mine, active, previous } = useMyCases();
   useNow(30_000);
 
   const wanted = id ?? sp.get('id') ?? undefined;
   const wantedCase = mine.find((c) => c.id === wanted);
-  const [tab, setTab] = useState<'active' | 'previous'>(wantedCase?.status === 'resolved' ? 'previous' : 'active');
+  const wantedView = wantedCase ? (wantedCase.status === 'resolved' ? 'previous' : 'active') : undefined;
+  // the list shown follows the route (الحالات النشطة / الحالات السابقة); a case opened by id picks its own list
+  const tab: 'active' | 'previous' = view ?? wantedView ?? 'active';
   const [q, setQ] = useState('');
+  const [provider, setProvider] = useState('');
+  const { user } = useAuth();
+  const entity = portal === 'gov' ? govEntity(s, user?.orgId) : undefined;
   const isNew = sp.get('new') === '1';
+
+  // a case opened from the other list (e.g. from a notification) moves to the list it belongs to
+  if (view && wantedView && wantedView !== view) {
+    return <Navigate to={`${LIST_PATH[wantedView]}?${sp.toString()}`} replace />;
+  }
 
   // mobile: a selected case is a page of its own
   if (!desktop && wanted) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <Link to="/app/cases" className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-teal-600 underline-offset-4 hover:underline">
+        <Link to={LIST_PATH[wantedView ?? tab]} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-teal-600 underline-offset-4 hover:underline">
           <ArrowRight className="size-5 ltr:rotate-180" aria-hidden />{t('العودة إلى حالاتي', 'Back to my cases')}
         </Link>
         {wantedCase ? <CaseDetails c={wantedCase} s={s} page isNew={isNew} />
@@ -90,20 +112,22 @@ export function CustomerCases() {
 
   const base = tab === 'active' ? active : previous;
   const nq = q.trim().toLowerCase();
-  const list = nq ? base.filter((c) => c.id.toLowerCase().includes(nq) || c.summary.title.toLowerCase().includes(nq)) : base;
+  const byProvider = provider ? base.filter((c) => c.summary.providerId === provider) : base;
+  const list = nq ? byProvider.filter((c) => c.id.toLowerCase().includes(nq) || c.summary.title.toLowerCase().includes(nq)) : byProvider;
   const selected = desktop ? (list.find((c) => c.id === wanted) ?? list[0]) : undefined;
-  const switchTab = (v: 'active' | 'previous') => { setTab(v); if (sp.get('id') || id) setSp({}, { replace: true }); };
+  const switchTab = (v: 'active' | 'previous') => navigate(LIST_PATH[v]);
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-navy">{t('حالاتي', 'My cases')}</h1>
-        <LinkButton to="/app/assistant" size="sm" icon={<MessageSquareText className="size-4" aria-hidden />}>{t('رفع حالة جديدة', 'Raise a new case')}</LinkButton>
+        <h1 className="text-2xl font-bold text-navy">{tab === 'active' ? t('الحالات النشطة', 'Active cases') : t('الحالات السابقة', 'Previous cases')}</h1>
+        <LinkButton to={LIST_PATH.create} size="sm" icon={portal === 'gov' ? <FilePlus2 className="size-4" aria-hidden /> : <MessageSquareText className="size-4" aria-hidden />}>{t('رفع حالة جديدة', 'Raise a new case')}</LinkButton>
       </div>
       <div className="grid gap-6 lg:grid-cols-[2fr_3fr] lg:items-start">
         <section aria-label={t('قائمة الحالات', 'Case list')} className="min-w-0">
           <Tabs label={t('تصفية الحالات', 'Filter cases')} value={tab} onChange={switchTab}
             items={[{ id: 'active', label: t('النشطة', 'Active'), count: active.length }, { id: 'previous', label: t('السابقة', 'Previous'), count: previous.length }]} />
+          {entity && <div className="mt-3"><ProviderFilter providers={entityProviders(entity)} value={provider} onChange={setProvider} /></div>}
           <div className="relative mt-3">
             <label htmlFor="case-q" className="sr-only">{t('ابحث برقم الحالة', 'Search by case number')}</label>
             <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" aria-hidden />
@@ -114,8 +138,8 @@ export function CustomerCases() {
             {list.length ? (
               <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                 {list.map((c) => desktop
-                  ? <CaseListRow key={c.id} c={c} s={s} to={`/app/cases?id=${c.id}`} selected={c.id === selected?.id} />
-                  : <CaseListRow key={c.id} c={c} s={s} to={`/app/cases/${c.id}`} />)}
+                  ? <CaseListRow key={c.id} c={c} s={s} to={`${LIST_PATH[tab]}?id=${c.id}`} selected={c.id === selected?.id} />
+                  : <CaseListRow key={c.id} c={c} s={s} to={`${LIST_PATH.one}/${c.id}`} />)}
               </ul>
             ) : (
               <Card><EmptyState icon={<FileText className="size-6" />}
@@ -147,6 +171,7 @@ function CaseDetails({ c, s, page, isNew }: { c: CaseRecord; s: AppState; page?:
   return (
     <article aria-labelledby={`pp-${c.id}`} className="card space-y-5 p-4 sm:p-5">
       <CasePassport c={c} s={s} headingLevel={page ? 1 : 2} />
+      {c.gov && <SlaPanel c={c} />}
 
       {isNew && (
         <Alert tone="success" title={t('تم إنشاء جواز حالتك', 'Your Case Passport was created')}>
@@ -184,6 +209,46 @@ function CaseDetails({ c, s, page, isNew }: { c: CaseRecord; s: AppState; page?:
         {resolved ? <RateSolution c={c} /> : <AddInfo c={c} />}
       </footer>
     </article>
+  );
+}
+
+/** Contract SLA countdown for a government case — alert from 75% of the agreed repair time. */
+function SlaPanel({ c }: { c: CaseRecord }) {
+  const { t, prefs } = usePrefs();
+  const now = useNow(30_000);
+  const p = slaProgress(c, now);
+  if (!p || !c.gov) return null;
+  const pct = Math.min(100, Math.round(p.used * 100));
+  const left = p.dueAt - now;
+  const mins = Math.floor(Math.abs(left) / 60_000), h = Math.floor(mins / 60), m = mins % 60;
+  const span = prefs.lang === 'ar' ? (h ? `${h} ساعة ${m} دقيقة` : `${m} دقيقة`) : (h ? `${h} h ${m} min` : `${m} min`);
+  const resolved = !!c.resolution;
+  const tone = resolved ? (p.met ? 'success' : 'critical') : p.breached ? 'critical' : p.alert ? 'high' : 'teal';
+  const bar = { success: 'bg-success', critical: 'bg-critical', high: 'bg-high', teal: 'bg-teal' }[tone];
+  return (
+    <section aria-labelledby={`sla-${c.id}`} className="rounded-xl border border-line p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`sla-${c.id}`} className="flex items-center gap-2 font-bold text-navy"><AlarmClock className="size-5 text-teal-600" aria-hidden />{t('مهلة العقد', 'Contract SLA')}</h3>
+        <span className="text-sm text-ink-muted">{t(`إصلاح خلال ${arHours(c.gov.slaHours)} · العقد ${c.gov.contractId}`, `Repair within ${c.gov.slaHours} hours · contract ${c.gov.contractId}`)}</span>
+      </div>
+      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-sky-50" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+        aria-label={t('نسبة المستهلك من مهلة العقد', 'Share of the contract SLA used')}>
+        <div className={cn('h-full rounded-full', bar)} style={{ width: `${Math.max(2, pct)}%` }} />
+      </div>
+      <p className="mt-2 text-sm">
+        <span className="num font-bold text-navy">{pct}%</span>{' '}
+        {resolved
+          ? (p.met ? t('— حُلّت ضمن مهلة العقد', '— resolved within the contract SLA') : t('— حُلّت بعد تجاوز مهلة العقد', '— resolved after the contract SLA'))
+          : p.breached ? t(`— تجاوزت مهلة العقد بـ ${span}`, `— SLA exceeded by ${span}`) : t(`— المتبقي ${span}`, `— ${span} left`)}
+      </p>
+      {!resolved && p.alert && (
+        <Alert tone={p.breached ? 'critical' : 'warning'} className="mt-3">
+          {p.breached
+            ? t('تجاوزت الحالة مهلة العقد — أُبلغ المزود وتُتابع مع جهة الرقابة.', 'The case passed the contract SLA — the provider was alerted and oversight is following up.')
+            : t('تنبيه: استُهلك 75% أو أكثر من مهلة العقد.', 'Alert: 75% or more of the contract SLA has been used.')}
+        </Alert>
+      )}
+    </section>
   );
 }
 

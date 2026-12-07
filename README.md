@@ -22,14 +22,102 @@ npm.cmd run build        # typecheck + production build into dist/
 npm.cmd run preview      # serve the production build
 ```
 
-No backend, no API keys, no network calls: state lives in the browser's LocalStorage.
+State lives in the browser's LocalStorage. With **no API keys configured** the site works fully
+offline-capable: the rule-based assistant and the browser's own speech services are used.
+Optional AI services (Google Gemini, ElevenLabs) are described in [AI services](#ai-services).
 
 ### Deployment (Vercel)
 
-`vercel.json` rewrites every path to `index.html`, so React Router routes (e.g. `/org/cases/WSL-…`,
+`vercel.json` rewrites every path except `/api/*` to `index.html`, so React Router routes (e.g. `/org/cases/WSL-…`,
 `/regulator/review`, `/cst-portal`) work on direct navigation and browser refresh. Static files
 (`/assets/*`, `/images/*`) are served first and are not affected by the rewrite. `/cst-portal` is
-also sent with an `X-Robots-Tag: noindex, nofollow` header.
+also sent with an `X-Robots-Tag: noindex, nofollow` header. The serverless functions in `api/`
+(30 s max duration) hold the AI keys; set them in Vercel → Project → Settings → Environment
+Variables (never with a `VITE_` prefix).
+
+## AI services
+
+One shared assistant serves both the written chat and the voice assistant:
+
+```
+browser (chat page / voice page)                      server (api/*.ts — keys live here only)
+ └─ useAssistantSession → conversationTurn()  ──►  POST /api/assistant      → Google Gemini (JSON)
+     same history, complaint state, validation      POST /api/speech-to-text → ElevenLabs STT
+ └─ voice: record ONE utterance → transcript  ──►  POST /api/text-to-speech → ElevenLabs TTS
+ └─ approval: SummaryReview.approve() only          GET  /api/status         → which services are configured
+```
+
+- **Gemini** is the only conversational intelligence. The same system instruction, model, history,
+  collected fields, organisation directory and completion rules apply to text and voice; the
+  channel never affects classification, routing or priority. Gemini returns structured JSON that
+  is validated (enums, provider directory, reference numbers must appear in the customer's own
+  words) before any state changes. **The application** — not the model — decides when enough
+  information was collected (`shared/complaint.ts → missingFields`), and only the customer's
+  explicit approval creates a case through the existing workflow.
+- **ElevenLabs** only transcribes and speaks (standalone Speech-to-Text / Text-to-Speech APIs, not
+  Agents). Recording is turn-based: one finalized clip per answer, no partial fragments. Audio is
+  never stored.
+- **Fallbacks:** Gemini unavailable / quota exhausted → the rule-based engine continues the same
+  conversation (labelled "Fallback (rules)"). ElevenLabs unavailable → browser speech recognition
+  and synthesis. No keys → everything still works without AI.
+- **Spoken approval** uses a deterministic classifier (`src/services/ai/approval.ts`): only an
+  explicit "اعتمد / موافق / أؤكد / approve / confirm" approves; a plain "yes" or anything unclear
+  triggers a clarification. It calls the same `approve()` as the button, which also blocks
+  duplicate submissions.
+
+### Configure keys privately (local)
+
+Never paste keys into chats, issues or source files. In PowerShell, from the project folder:
+
+```powershell
+Copy-Item .env.example .env.local
+notepad .env.local
+```
+
+Fill in `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` (`.env.local` is
+git-ignored), save, then restart the dev server:
+
+```powershell
+npm.cmd run dev
+```
+
+The Vite dev server serves `/api/*` locally (plugin in `vite.config.ts`) using `.env.local`.
+`GET /api/status` shows which services are configured (true/false only — never key values).
+
+- **Gemini key:** Google AI Studio → *Get API key*. Use a project **without billing** so only the
+  free tier is available. Default model `gemini-3.5-flash-lite` (only Flash / Flash-Lite model
+  names are accepted by the server). Free-tier rate limits change; check them in AI Studio. On the
+  free tier Google may use submitted content to improve its products — use fictional data only.
+- **ElevenLabs key:** elevenlabs.io → Developers → API keys. You can restrict the key to
+  *Speech to Text* and *Text to Speech*. Free-plan credits are monthly; check the current amount on
+  your subscription page. Do not enable usage-based billing.
+- **Voice ID:** pick a voice from *My Voices* / default voices (free API accounts cannot use Voice
+  Library voices) and copy its ID. Test it with Arabic replies before describing it as a Saudi
+  voice — `eleven_flash_v2_5` supports Arabic, but accent depends on the voice.
+
+### Estimated consumption per conversation (approximate)
+
+| Service | Typical conversation (≈7 customer answers) |
+|---|---|
+| Gemini | ≈7 requests · ≈1.5–2.5 k input + ≤ 300 output tokens each (≈15 k tokens total) |
+| ElevenLabs STT (voice only) | ≈7 clips × 3–10 s ≈ 1 minute of audio (each clip ≤ 30 s, ≤ 2 MB) |
+| ElevenLabs TTS (voice / read-aloud) | ≈7 replies × ≈120 chars + summary ≈ 1,000–1,500 characters |
+
+Waste controls: one request per finalized answer; empty transcripts are never sent to Gemini;
+replayed replies come from a client cache; TTS responses are cached per server instance; a
+conversation is closed out after 14 customer turns; history ≤ 24 messages, message ≤ 600 chars.
+Server limits (per IP / per instance, configurable): 12 requests/minute, 150/day, 600/day total.
+When a quota is exhausted the app switches to the fallback for the rest of the page session.
+
+### Testing
+
+```powershell
+npm.cmd run test:ai
+```
+
+runs the mocked-provider tests (no network, no keys). Manual checks with real keys: written chat,
+voice conversation, switching between written and voice mid-conversation (history and collected
+details are kept), spoken approval of the summary, and removing a key to see the fallback.
 
 ## 2. Demo accounts
 
@@ -100,9 +188,9 @@ Cases register (read-only) · Shared incidents.
 | Area | Implemented (works end-to-end in the browser) | Simulated / prototype-only |
 |---|---|---|
 | Auth | Login, customer registration, staff sign-in with simulated OTP, role-based routing & permissions (checked in the service layer and route guards), session | Plain demo passwords in LocalStorage, OTP shown on screen — **not** production security (production: national SSO / MFA and **server-side authorization**) |
-| WASL Assistant | Arabic/English text chat; one question at a time; slot-filling (service, timing, symptom, location, charges, prior contact + ref no., provider); never invents values («لم يحدده العميل») | **Rule-based engine**, not an LLM — clearly labelled in the UI |
-| Voice assistant | Speech-to-text & text-to-speech via the browser **Web Speech API**, hands-free mode, speech rate, replay; honest unsupported / permission-denied states with a text fallback | Recognition quality depends on the browser; some browsers send audio to their own cloud service |
-| Summary review | Edit every field, listen to summary, approve; no case before approval | — |
+| WASL Assistant | Arabic/English chat, one question at a time; **Google Gemini** when configured (structured, validated output) with the same collected fields for text and voice; never invents values («لم يحدده العميل») | Without a key, or when Gemini fails, the **rule-based engine** answers — clearly labelled in the UI |
+| Voice assistant | **ElevenLabs** speech-to-text / text-to-speech when configured, otherwise the browser **Web Speech API**; turn-based recording, mute, stop playback, repeat, switch to written, hands-free; honest unsupported / permission-denied states with a text fallback | Recognition quality depends on the service; some browsers send audio to their own cloud service |
+| Summary review | Edit every field, listen to summary, approve by button or explicit spoken approval; duplicate approvals blocked; no case before approval | — |
 | Case Passport | Unique ID (`WSL-#####`), append-only unified history, journey stamps, PDF download / QR, transfers, coordination map | — |
 | Priority & routing | Transparent scoring: severity + affected customers + regions → normal/high/critical; routing to provider/department; conclusive vs. non-conclusive recommendations | **Rules simulation**, not AI; rules are illustrative, not calibrated |
 | Shared incidents | Clustering of similar complaints across regions; combined-impact priority uplift; compact alert for organizations, full analysis in the oversight portal | Complaint signals are seeded fictional data |
@@ -172,7 +260,8 @@ src/
 
 React 19 · TypeScript (strict) · Vite · Tailwind CSS v4 · React Router · Lucide icons.
 
-Runtime dependencies: `react`, `react-dom`, `react-router-dom`, `lucide-react`,
+Runtime dependencies: `react`, `react-dom`, `react-router-dom`, `lucide-react`, `@google/genai`
+(server-side only, in `api/` and `server/`; ElevenLabs is called with `fetch`),
 `@fontsource/ibm-plex-sans-arabic`, and for the Case Passport export: `jspdf`, `html2canvas`
 (PDF download) and `qrcode.react` (QR code). Installed with `--ignore-scripts`;
 `package-lock.json` is committed for reproducible installs.

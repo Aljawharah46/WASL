@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   ArrowLeftRight, BadgeCheck, Bell, Building2, CheckCircle2, ChevronDown, ClipboardList, FileCheck2, Flag, GitBranch, HelpCircle, Link2, Lock,
-  MessageSquareText, Play, Scale, ShieldAlert, Sparkles, TimerOff, TriangleAlert, UserRound, Wrench, XCircle,
+  MessageSquareText, Play, Scale, ShieldAlert, Sparkles, TimerOff, TriangleAlert, UserRound, Wrench,
 } from 'lucide-react';
 import type { AppState, CaseEvent, CaseRecord, EventType } from '../../types';
 import { usePrefs } from '../../app/providers';
@@ -20,8 +20,8 @@ const EV_ICON: Record<EventType, typeof Bell> = {
   task_created: ClipboardList, task_updated: ClipboardList, task_completed: CheckCircle2, cooperation_requested: Link2,
   transferred: ArrowLeftRight, routing_corrected: Sparkles, deadline_warning: TriangleAlert, overdue: TimerOff,
   escalated: ShieldAlert, regulator_reviewed: ShieldAlert, resolved: CheckCircle2,
-  rejected: XCircle, scope_review_requested: Scale, routing_review_opened: Scale, routing_decision: Scale,
-  reassignment_proposed: ArrowLeftRight, reassignment_declined: XCircle, info_requested: HelpCircle, info_provided: MessageSquareText,
+  rejected: ArrowLeftRight, scope_review_requested: Scale, routing_review_opened: Scale, routing_decision: Scale,
+  reassignment_proposed: ArrowLeftRight, reassignment_declined: ArrowLeftRight, info_requested: HelpCircle, info_provided: MessageSquareText,
 };
 const EV_TONE: Partial<Record<EventType, string>> = {
   overdue: 'bg-critical text-white', escalated: 'bg-critical text-white', deadline_warning: 'bg-high text-white',

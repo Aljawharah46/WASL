@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, FileText, Info, Mic, Pause, Play, RotateCcw, Send, Volume2, VolumeX } from 'lucide-react';
 import { usePrefs } from '../../app/providers';
-import { useAssistantSession } from '../../hooks/useAssistantSession';
+import { useAiStatus, useAssistantSession } from '../../hooks/useAssistantSession';
+import { AiNotice, FallbackNotice, engineLabel } from '../../components/ai/AiNotice';
+import { LIMITS } from '../../../shared/complaint';
+import type { PlayHandle } from '../../services/ai/speech';
 import { useSpeech } from '../../hooks/useSpeech';
 import { Badge, Button, LinkButton } from '../../components/ui';
 import { Symbol } from '../../components/brand/Logo';
@@ -15,10 +18,11 @@ const GIF_LOOP_MS = 5400;
 
 /**
  * Animated WASL Assistant welcome (the welcome message is part of the GIF itself).
- * Plays automatically and loops, at its original 800×419 size or scaled down to fit (never stretched).
+ * Shown as a compact welcome card: up to 320px on phones, 360px from the sm breakpoint, 280px in compact
+ * (floating) chats — aspect ratio kept, never stretched or cropped.
  * A pause button holds the current frame (WCAG 2.2.2); with "stop motion" on, it plays once and then holds.
  */
-function AssistantWelcome() {
+export function AssistantWelcome({ compact }: { compact?: boolean }) {
   const { t, prefs } = usePrefs();
   const img = useRef<HTMLImageElement>(null);
   const still = useRef<HTMLCanvasElement>(null);
@@ -39,7 +43,7 @@ function AssistantWelcome() {
   }, [loaded, prefs.reduceMotion]);
 
   return (
-    <figure className="relative mx-auto w-full max-w-[800px]">
+    <figure className={cn('relative mx-auto w-full', compact ? 'max-w-[280px]' : 'max-w-[320px] sm:max-w-[360px]')}>
       <img ref={img} src={assistantGif} width={800} height={419} data-a11y-keep onLoad={() => setLoaded(true)}
         alt={t('مرحبًا، أنا مساعد وصل. يسرّني مساعدتك في توجيه طلبك للجهة المختصة ومتابعته.', "Hello, I'm the WASL Assistant. I'm happy to help route your request to the right party and follow it up.")}
         className={cn('assistant-gif block h-auto w-full rounded-2xl', paused && 'invisible')} />
@@ -79,7 +83,9 @@ export function StageBar({ stage }: { stage: number }) {
 
 export function AssistantChat() {
   const { t, prefs, l, announce } = usePrefs();
-  const { draft, ensure, send, restart, thinking, stage, done } = useAssistantSession();
+  const { draft, ensure, send, restart, thinking, stage, done, fallback } = useAssistantSession();
+  const status = useAiStatus();
+  const playing = useRef<PlayHandle | null>(null);
   const [text, setText] = useState('');
   const [speak, setSpeak] = useState(false);
   const [err, setErr] = useState('');
@@ -87,7 +93,7 @@ export function AssistantChat() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const nav = useNavigate();
   const canSpeak = services.voice.synthesisSupported();
-  const { speak: say } = useSpeech();
+  const { play } = useSpeech();
 
   useEffect(() => { ensure(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -96,7 +102,7 @@ export function AssistantChat() {
     const atStart = (draft?.messages.length ?? 0) <= 1 && !thinking;
     el.scrollTo({ top: atStart ? 0 : el.scrollHeight, behavior: prefs.reduceMotion || atStart ? 'auto' : 'smooth' });
   }, [draft?.messages.length, thinking, prefs.reduceMotion]);
-  useEffect(() => () => services.voice.cancel(), []);
+  useEffect(() => () => { playing.current?.stop(); services.voice.cancel(); }, []);
 
   const submit = async (e?: FormEvent, value?: string) => {
     e?.preventDefault();
@@ -104,7 +110,8 @@ export function AssistantChat() {
     if (!v) { setErr(t('اكتب رسالتك أولًا', 'Type your message first')); inputRef.current?.focus(); return; }
     setErr(''); setText('');
     const reply = await send(v, 'text');
-    if (reply && speak) say(reply.text);
+    // Read-aloud only when the user turned it on (no autoplay in written mode).
+    if (reply && speak) { playing.current?.stop(); playing.current = await play(reply.text); }
     inputRef.current?.focus();
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
@@ -126,6 +133,7 @@ export function AssistantChat() {
         </div>
       </div>
 
+      <AiNotice status={status} className="mb-3" />
       <section className="card overflow-hidden" aria-label={t('المحادثة مع مساعد وصل', 'Conversation with WASL Assistant')}>
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div className="flex items-center gap-2.5">
@@ -137,7 +145,7 @@ export function AssistantChat() {
           </div>
           <div className="flex items-center gap-1">
             {canSpeak && (
-              <button type="button" aria-pressed={speak} onClick={() => { setSpeak((s) => !s); if (speak) services.voice.cancel(); }}
+              <button type="button" aria-pressed={speak} onClick={() => { setSpeak((s) => !s); if (speak) { playing.current?.stop(); services.voice.cancel(); } }}
                 className={cn('inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold', speak ? 'bg-teal-600 text-white' : 'bg-canvas text-navy')}>
                 {speak ? <Volume2 className="size-4" aria-hidden /> : <VolumeX className="size-4" aria-hidden />}{t('قراءة الردود', 'Read replies aloud')}
               </button>
@@ -160,6 +168,7 @@ export function AssistantChat() {
                 <span className={cn('mt-1 flex items-center gap-1 text-[11px]', m.from === 'customer' ? 'text-sky' : 'text-ink-muted', done && m === messages[messages.length - 1] && 'text-white/80')}>
                   {m.channel === 'voice' && <Mic className="size-3" aria-label={t('صوتي', 'voice')} />}
                   <time dateTime={m.at}>{fmtDateTime(m.at, prefs.lang)}</time>
+                  {m.source === 'rules' && status?.ai && <span>· {t('وضع احتياطي (قواعد)', 'Fallback (rules)')}</span>}
                 </span>
               </div>
             </div>
@@ -172,7 +181,7 @@ export function AssistantChat() {
             </div>
           )}
           {onlyGreeting && !thinking && (
-            <div className="pt-2">
+            <div className="pt-1" /* 12px log spacing + 4px = 16px below the welcome card */>
               <p className="mb-2 text-sm font-semibold text-ink-muted">{t('أمثلة للبدء (يمكنك الكتابة بأسلوبك):', 'Examples to start (or write your own):')}</p>
               <div className="flex flex-col gap-2">
                 {STARTERS.map((s, i) => (
@@ -192,7 +201,7 @@ export function AssistantChat() {
             </div>
             <form onSubmit={submit} className="mt-3 flex gap-2">
               <label htmlFor="chat-extra" className="sr-only">{t('إضافة معلومة', 'Add information')}</label>
-              <input id="chat-extra" value={text} onChange={(e) => setText(e.target.value)} className="field-input min-h-11" placeholder={t('أضف معلومة إن رغبت…', 'Add anything else…')} />
+              <input id="chat-extra" value={text} onChange={(e) => setText(e.target.value)} maxLength={LIMITS.maxMessageChars} className="field-input min-h-11" placeholder={t('أضف معلومة إن رغبت…', 'Add anything else…')} />
               <Button type="submit" variant="outline" size="sm" disabled={thinking}>{t('إضافة', 'Add')}</Button>
             </form>
           </div>
@@ -201,7 +210,7 @@ export function AssistantChat() {
             <div className="flex items-end gap-2">
               <label htmlFor="chat-input" className="sr-only">{t('اكتب رسالتك إلى مساعد وصل', 'Write your message to the WASL Assistant')}</label>
               <textarea id="chat-input" ref={inputRef} rows={2} value={text} onChange={(e) => { setText(e.target.value); if (err) setErr(''); }} onKeyDown={onKey}
-                className="field-input min-h-14 resize-none" placeholder={t('اكتب هنا… (Enter للإرسال)', 'Type here… (Enter to send)')}
+                maxLength={LIMITS.maxMessageChars} className="field-input min-h-14 resize-none" placeholder={t('اكتب هنا… (Enter للإرسال)', 'Type here… (Enter to send)')}
                 aria-invalid={!!err || undefined} aria-describedby={err ? 'chat-err' : 'chat-help'} disabled={thinking} />
               <Button type="submit" size="lg" className="shrink-0 px-4" disabled={thinking} aria-label={t('إرسال', 'Send')}>
                 <Send className="size-5 rtl:-scale-x-100" aria-hidden />
@@ -211,9 +220,10 @@ export function AssistantChat() {
               : <p id="chat-help" className="mt-1.5 text-xs text-ink-muted">{t('Shift+Enter لسطر جديد', 'Shift+Enter for a new line')}</p>}
           </form>
         )}
+        {fallback && <div className="border-t border-line px-4 py-2"><FallbackNotice reason={fallback} /></div>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-canvas px-4 py-2.5">
           <StageBar stage={stage} />
-          <Badge tone="neutral" icon={<Info className="size-3.5" aria-hidden />} className="border-dashed">{l(services.assistant.label)}</Badge>
+          <Badge tone="neutral" icon={<Info className="size-3.5" aria-hidden />} className="border-dashed">{engineLabel(status, t, l)}</Badge>
         </div>
       </section>
     </div>

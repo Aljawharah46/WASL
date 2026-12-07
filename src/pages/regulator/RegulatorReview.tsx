@@ -192,7 +192,7 @@ function ReviewDialog({ sel, onClose }: { sel: Sel; onClose: () => void }) {
           {[
             ...(r?.recommendation.orgId ? [{ v: 'approve' as const, label: t(`اعتماد الجهة الموصى بها (${l(orgName(s, r.recommendation.orgId))})`, `Approve the recommended organization (${l(orgName(s, r.recommendation.orgId))})`) }] : []),
             { v: 'other' as const, label: t('اختيار جهة مؤهلة أخرى', 'Select another eligible organization') },
-            ...(c.responsibleOrgId !== 'wasl-ops' ? [{ v: 'retain' as const, label: collab ? t('إغلاق طلب التعاون دون إسناد', 'Close the collaboration request without assigning') : t(`رفض طلب إعادة الإسناد وإبقاء ${l(orgName(s, c.responsibleOrgId))}`, `Reject reassignment and keep ${l(orgName(s, c.responsibleOrgId))}`) }] : []),
+            ...(c.responsibleOrgId !== 'wasl-ops' ? [{ v: 'retain' as const, label: collab ? t('إغلاق طلب التعاون دون إسناد', 'Close the collaboration request without assigning') : t(`إعادة إسناد غير مبررة — إبقاء الحالة لدى ${l(orgName(s, c.responsibleOrgId))}`, `Unjustified reassignment — keep the case with ${l(orgName(s, c.responsibleOrgId))}`) }] : []),
             { v: 'info' as const, label: t('طلب معلومات إضافية', 'Request additional information') },
           ].map((o) => (
             <label key={o.v} className="flex min-h-11 items-center gap-3 rounded-xl border border-line px-3">

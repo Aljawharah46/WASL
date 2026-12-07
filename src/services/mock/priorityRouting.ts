@@ -3,7 +3,7 @@
  * shared-outage clustering. These are transparent demonstration rules, not
  * verified AI predictions.
  */
-import type { AppState, CaseRecord, CaseSummary, Incident, L, Organization, PriorityAssessment, Region, RoutingRecommendation } from '../../types';
+import type { AppState, CaseRecord, CaseSummary, GovCaseMeta, Incident, L, Organization, PriorityAssessment, Region, RoutingRecommendation } from '../../types';
 import type { PriorityService, RoutingService } from '../contracts';
 import { REGIONS, SERVICES } from '../../lib/labels';
 import { uid } from '../../lib/utils';
@@ -38,6 +38,36 @@ export const priorityService: PriorityService = {
   },
 };
 
+/**
+ * Government-entity cases: the same transparent scoring, using what the IT team reported.
+ * severity (full / partial, backup line) + affected users + geographic scope + service criticality.
+ * Hospitals, emergency and security services are critical: never below "high". Contract value or
+ * payment is NOT an input — priority follows impact only.
+ */
+export function govPriority(gov: GovCaseMeta, incident: Incident | undefined, state: AppState): PriorityAssessment {
+  const severity = gov.outage === 'full' ? 3 : gov.backup === 'yes' ? 1 : 2;
+  const affected = Math.max(1, gov.affectedUsers);
+  const regions = incident ? Math.max(1, incidentImpact(incident, state).regions.length) : 1;
+  const aScore = affected >= 1000 ? 3 : affected >= 100 ? 2 : affected >= 10 ? 1 : 0;
+  const rScore = regions >= 3 ? 3 : regions === 2 ? 2 : 0;
+  const cScore = gov.critical ? 2 : 0;
+  const score = severity + aScore + rScore + cScore;
+  let level: PriorityAssessment['level'] = score >= 7 ? 'critical' : score >= 4 ? 'high' : 'normal';
+  if (gov.critical && level === 'normal') level = 'high';
+  const reasons: L[] = [
+    { ar: `شدة التأثير: ${severity}/3 (${gov.outage === 'full' ? 'انقطاع كامل' : 'انقطاع جزئي'}${gov.backup === 'yes' ? '، الخط الاحتياطي يعمل' : gov.backup === 'no' ? '، الخط الاحتياطي لا يعمل' : ''})`,
+      en: `Severity of impact: ${severity}/3 (${gov.outage === 'full' ? 'full outage' : 'partial outage'}${gov.backup === 'yes' ? ', backup line working' : gov.backup === 'no' ? ', backup line down' : ''})` },
+    { ar: `عدد المستخدمين المتأثرين تقريبًا: ${affected.toLocaleString('en')}`, en: `Approximate affected users: ${affected.toLocaleString('en')}` },
+    { ar: `النطاق الجغرافي: ${regions} ${regions > 1 ? 'مناطق' : 'منطقة'}`, en: `Geographic scope: ${regions} region${regions > 1 ? 's' : ''}` },
+    gov.critical
+      ? { ar: 'تصنيف الخدمة: خدمة حرجة (+2، ولا تقل عن «عالية»)', en: 'Service classification: critical service (+2, never below “high”)' }
+      : { ar: 'تصنيف الخدمة: غير حرجة', en: 'Service classification: not critical' },
+    { ar: 'لا تتأثر الأولوية بقيمة العقد أو الدفع', en: 'Priority is never affected by contract value or payment' },
+  ];
+  if (incident) reasons.push({ ar: 'ضمن حادثة واحدة تجمع عدة مواقع لدى المزود نفسه', en: 'Part of one incident grouping several sites of the same provider' });
+  return { level, score, affected, regions, severity, reasons };
+}
+
 const DEPT_ACTION: Record<string, L> = {
   network: { ar: 'تشخيص العطل على مستوى الشبكة وإعادة الخدمة', en: 'Diagnose the network-level fault and restore service' },
   field: { ar: 'فحص الخط والأجهزة لدى العميل وإصلاح العطل', en: 'Inspect the customer line/equipment and fix the fault' },
@@ -62,7 +92,8 @@ export const routingService: RoutingService = {
     }
     rules.push({ ar: `الخدمة (${SERVICES[summary.service].ar}) يقدمها ${provider.name.ar} ← الجهة المسؤولة`, en: `Service (${SERVICES[summary.service].en}) is provided by ${provider.name.en} → responsible organization` });
     let dept: string;
-    if (summary.service === 'billing') { dept = 'billing'; rules.push({ ar: 'اعتراض مالي ← قسم الفوترة', en: 'Financial dispute → Billing' }); }
+    if (summary.service === 'enterprise') { dept = ['network', 'backbone', 'fiber'].find((d) => provider.departments.some((x) => x.id === d)) ?? provider.departments[0].id; rules.push({ ar: 'عطل في اتصال جهة حكومية بموجب عقد ← فريق الشبكات لدى المزود', en: 'Contracted government connectivity fault → provider network team' }); }
+    else if (summary.service === 'billing') { dept = 'billing'; rules.push({ ar: 'اعتراض مالي ← قسم الفوترة', en: 'Financial dispute → Billing' }); }
     else if (incident) { dept = provider.departments.some((d) => d.id === 'network') ? 'network' : 'radio'; rules.push({ ar: 'مرتبطة بعطل مشترك محتمل ← فريق الشبكات', en: 'Linked to a possible shared outage → Network team' }); }
     else if (summary.service === 'mobile_network') { dept = provider.departments.some((d) => d.id === 'radio') ? 'radio' : 'network'; rules.push({ ar: 'مشكلة تغطية فردية ← فريق الشبكة/التغطية', en: 'Individual coverage issue → Network/coverage team' }); }
     else if (summary.symptom === 'full_outage' || summary.symptom === 'intermittent') { dept = provider.departments.some((d) => d.id === 'field') ? 'field' : 'network'; rules.push({ ar: 'انقطاع فردي متكرر ← الدعم الفني الميداني', en: 'Individual recurring outage → Field technical support' }); }
@@ -80,10 +111,10 @@ export const routingService: RoutingService = {
     const mentionedEligible = mentioned.filter((o) => eligible.some((e) => e.id === o.id));
     if (mentionedEligible.length === 1) {
       const o = mentionedEligible[0];
-      rules.push({ ar: `ذكر سبب الرفض ${o.name.ar}، وهي تقدّم خدمة ${SERVICES[c.summary.service].ar} ولم يسبق أن رفضت الحالة`, en: `The rejection reason names ${o.name.en}, which provides ${SERVICES[c.summary.service].en} and has not rejected the case` });
+      rules.push({ ar: `ذكر سبب طلب إعادة الإسناد ${o.name.ar}، وهي تقدّم خدمة ${SERVICES[c.summary.service].ar} ولم يسبق أن طلبت إعادة إسناد الحالة`, en: `The reassignment reason names ${o.name.en}, which provides ${SERVICES[c.summary.service].en} and has not asked to reassign the case` });
       return { orgId: o.id, departmentId: deptFor(o, c), confident: true, rules };
     }
-    if (mentioned.length > 1) rules.push({ ar: 'ذُكرت أكثر من جهة في سبب الرفض ← القرار غير قاطع', en: 'Several organizations are named in the reason → not conclusive' });
+    if (mentioned.length > 1) rules.push({ ar: 'ذُكرت أكثر من جهة في سبب طلب إعادة الإسناد ← التوصية غير قاطعة', en: 'Several organizations are named in the reason → not conclusive' });
     if (mentioned.some((o) => o.type === 'intermediary')) rules.push({ ar: 'لا تُسند الحالات آليًا إلى جهات الوساطة', en: 'Cases are never routed to intermediaries automatically' });
     const p = c.summary.providerId;
     if (p && p !== fromOrgId && eligible.some((e) => e.id === p) && !mentioned.length) {
@@ -97,7 +128,7 @@ export const routingService: RoutingService = {
     }
     rules.push(eligible.length
       ? { ar: `${eligible.length} جهات مؤهلة لهذه الخدمة ولا يوجد مؤشر قاطع ← مراجعة بشرية`, en: `${eligible.length} eligible organizations and no conclusive indicator → human review` }
-      : { ar: 'لا توجد جهة مؤهلة لم ترفض الحالة ← مراجعة بشرية', en: 'No eligible organization that has not rejected the case → human review' });
+      : { ar: 'لا توجد جهة مؤهلة لم تطلب إعادة إسناد الحالة ← مراجعة موظف وصل', en: 'No eligible organization that has not asked to reassign the case → WASL staff review' });
     return { confident: false, rules };
   },
 
@@ -120,7 +151,8 @@ export const routingService: RoutingService = {
   },
 
   detectIncident(state, summary, region) {
-    if (!summary.providerId || summary.service === 'billing' || summary.service === 'other') return undefined;
+    // government cases are grouped by site in govOps (one incident per provider across the entity's sites)
+    if (!summary.providerId || summary.service === 'billing' || summary.service === 'other' || summary.service === 'enterprise') return undefined;
     if (!['full_outage', 'intermittent'].includes(summary.symptom ?? '')) return undefined;
     const open = state.incidents.find((i) => i.status !== 'resolved' && i.providerId === summary.providerId && i.service === summary.service);
     if (open) return open;

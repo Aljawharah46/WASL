@@ -1,34 +1,51 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, FileText, Keyboard, Loader2, Mic, MicOff, Pause, Phone, PhoneOff, Play, RotateCcw, Square, Volume2 } from 'lucide-react';
+import { AlertTriangle, FileText, Keyboard, Loader2, MessageSquareText, Mic, MicOff, Pause, Phone, PhoneOff, Play, RotateCcw, Square, Volume2 } from 'lucide-react';
 import { usePrefs } from '../../app/providers';
-import { useAssistantSession } from '../../hooks/useAssistantSession';
+import { useAiStatus, useAssistantSession } from '../../hooks/useAssistantSession';
 import { useSpeech } from '../../hooks/useSpeech';
 import { VoiceSettings } from '../../components/voice/VoiceSettings';
+import { AiNotice, FallbackNotice, engineLabel } from '../../components/ai/AiNotice';
 import { Alert, Badge, Button, Card } from '../../components/ui';
 import { Symbol } from '../../components/brand/Logo';
 import { services } from '../../services';
 import { VoiceError } from '../../services/mock/voiceService';
+import { AiError, transcribe } from '../../services/ai/client';
+import { cloudRecordingSupported, recordUtterance, type PlayHandle } from '../../services/ai/speech';
+import { LIMITS } from '../../../shared/complaint';
 import { StageBar } from './AssistantChat';
 import { cn } from '../../lib/utils';
 
-type VState = 'idle' | 'requesting' | 'listening' | 'processing' | 'speaking' | 'paused';
+type VState = 'disconnected' | 'connecting' | 'ready' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused' | 'error';
 
 const mmss = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 
+/**
+ * Voice channel of the ONE shared assistant. Turn-based: record one finalized utterance →
+ * transcribe (ElevenLabs, or the browser as fallback) → the same conversation engine as the
+ * written chat → speak the reply (ElevenLabs, or the browser voice). The microphone never
+ * records while a reply is playing, and partial fragments are never sent to the engine.
+ */
 export function VoiceAssistant() {
   const { t, prefs, setPrefs, l, announce } = usePrefs();
-  const { draft, ensure, send, restart, stage, done } = useAssistantSession();
+  const { draft, ensure, send, restart, stage, done, fallback } = useAssistantSession();
+  const status = useAiStatus();
   const nav = useNavigate();
-  const recSupported = services.voice.recognitionSupported();
+  const browserRec = services.voice.recognitionSupported();
   const ttsSupported = services.voice.synthesisSupported();
-  const { lang, speak: say } = useSpeech(); // ar-SA recognition & synthesis in Arabic mode
+  const cloudRec = !!status?.stt && cloudRecordingSupported();
+  const canListen = cloudRec || browserRec;
+  const { lang, play } = useSpeech(); // ar-SA browser speech in Arabic mode
 
   const [inSession, setInSession] = useState(false);
-  const [vs, setVs] = useState<VState>('idle');
+  const [vs, setVs] = useState<VState>('disconnected');
   const [interim, setInterim] = useState('');
+  const [heard, setHeard] = useState('');
   const [error, setError] = useState('');
   const [handsFree, setHandsFree] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [sttFallback, setSttFallback] = useState(false);
+  const [ttsFallback, setTtsFallback] = useState(false);
   const [levels, setLevels] = useState<number[]>(() => Array(28).fill(0.06));
   const [startedAt, setStartedAt] = useState<number>(0);
   const [typed, setTyped] = useState('');
@@ -37,9 +54,15 @@ export function VoiceAssistant() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number>(0);
   const stopListenRef = useRef<() => void>(() => {});
+  const cancelListenRef = useRef<() => void>(() => {});
+  const playingRef = useRef<PlayHandle | null>(null);
   const sessionRef = useRef(false);
   const handsFreeRef = useRef(handsFree);
   handsFreeRef.current = handsFree;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const sttFallbackRef = useRef(sttFallback);
+  sttFallbackRef.current = sttFallback;
 
   useEffect(() => { ensure(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -70,51 +93,101 @@ export function VoiceAssistant() {
     setLevels(Array(28).fill(0.06));
   };
 
-  /* ---------------------------------------------------------- flow */
-  const speak = useCallback((text: string, then?: () => void) => {
-    if (!ttsSupported) { then?.(); return; }
-    setVs('speaking');
-    say(text, () => { if (sessionRef.current) setVs('idle'); then?.(); });
-  }, [ttsSupported, say]);
+  const stopPlayback = () => { playingRef.current?.stop(); playingRef.current = null; services.voice.cancel(); };
+  const idle = () => { if (sessionRef.current) setVs('ready'); };
 
-  const listen = useCallback(() => {
-    if (!sessionRef.current || !recSupported) return;
+  /* ---------------------------------------------------------- output */
+  /** Speak a reply; resolves true only if it played to the end (then hands-free may listen). */
+  const speak = useCallback(async (text: string): Promise<boolean> => {
+    stopPlayback();
+    if (!text) return true;
+    const h = await play(text, { onPlaying: () => { if (sessionRef.current) setVs('speaking'); } });
+    playingRef.current = h;
+    setTtsFallback(!!status?.tts && h.source !== 'elevenlabs');
+    if (h.source === 'none') { idle(); return true; }
+    const r = await h.done;
+    if (playingRef.current === h) playingRef.current = null;
+    idle();
+    return r !== 'stopped';
+  }, [play, status?.tts]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------------------------------------------------------- input */
+  const voiceErrorMsg = (code: string) => ({
+    'no-speech': t('ما سمعت شي واضح. اضغط «تحدّث الآن» وحاول مرة ثانية.', 'I didn’t catch that. Press “Speak now” and try again.'),
+    denied: t('لم يُمنح إذن الميكروفون. يمكنك السماح به من إعدادات المتصفح أو استخدام الكتابة.', 'Microphone permission was denied. Allow it in browser settings or use typing.'),
+    'no-mic': t('لم يُعثر على ميكروفون متصل بالجهاز.', 'No microphone was found.'),
+    network: t('تعذّر الوصول إلى خدمة التعرّف على الكلام في المتصفح (تحتاج اتصالًا بالإنترنت). استخدم الكتابة.', 'The browser speech service is unreachable (requires internet). Please type instead.'),
+    aborted: '', unsupported: t('التعرّف على الكلام غير مدعوم في هذا المتصفح.', 'Speech recognition is not supported in this browser.'),
+    other: t('حدث خطأ في التعرّف على الكلام. حاول مجددًا أو استخدم الكتابة.', 'A speech recognition error occurred. Try again or type instead.'),
+  } as Record<string, string>)[code] ?? '';
+
+  const showError = (msg: string) => { if (!msg) { idle(); return; } setError(msg); announce(msg, true); if (sessionRef.current) setVs('error'); };
+
+  /** Record ONE finalized utterance and return its text ('' when nothing usable was heard). */
+  const captureUtterance = async (): Promise<string> => {
+    if (cloudRec && !sttFallbackRef.current && streamRef.current) {
+      const rec = recordUtterance(streamRef.current, { maxMs: LIMITS.maxRecordMs });
+      stopListenRef.current = rec.stop; cancelListenRef.current = rec.cancel;
+      const blob = await rec.result;
+      if (!sessionRef.current) throw new VoiceError('aborted');
+      setVs('transcribing');
+      try {
+        const r = await transcribe(blob, prefs.lang); // the audio is not stored anywhere
+        return r.text.trim();
+      } catch (e) {
+        if (!(e instanceof AiError) || !browserRec) throw e;
+        setSttFallback(true); // ElevenLabs failed → browser recognition for the rest of the session
+        announce(t('تعذّرت خدمة تحويل الكلام، نستخدم خدمة المتصفح. قل إجابتك مرة ثانية.', 'Speech service failed; using the browser instead. Please say your answer again.'), true);
+        setVs('listening');
+      }
+    }
+    const { result, stop } = services.voice.listen({ lang, onInterim: setInterim });
+    stopListenRef.current = stop; cancelListenRef.current = stop;
+    const text = await result;
+    setInterim('');
+    return text.trim();
+  };
+
+  const handleText = useCallback(async (text: string, channel: 'voice' | 'text') => {
+    setHeard(channel === 'voice' ? text : '');
+    setVs('thinking');
+    const reply = await send(text, channel); // same engine, same validation as the written chat
+    if (!reply || !sessionRef.current) { idle(); return; }
+    const ended = await speak(reply.text);
+    if (ended && sessionRef.current && handsFreeRef.current && !reply.done && !mutedRef.current) listenRef.current();
+  }, [send, speak]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const listen = useCallback(async () => {
+    if (!sessionRef.current || mutedRef.current || !canListen) return;
+    stopPlayback(); // never record while the assistant is talking
     setError(''); setInterim(''); setVs('listening');
     announce(t('أستمع إليك الآن', 'Listening now'));
-    const { result, stop } = services.voice.listen({ lang, onInterim: setInterim });
-    stopListenRef.current = stop;
-    result.then(async (text) => {
+    try {
+      const text = await captureUtterance();
       if (!sessionRef.current) return;
-      setInterim(''); setVs('processing');
-      const reply = await send(text, 'voice');
-      if (!reply || !sessionRef.current) return;
-      const finished = reply.done;
-      speak(reply.text, () => { if (sessionRef.current && handsFreeRef.current && !finished) listen(); });
-    }).catch((e: VoiceError) => {
+      if (!text) { showError(voiceErrorMsg('no-speech')); return; } // nothing sent to the AI
+      await handleText(text, 'voice');
+    } catch (e) {
       if (!sessionRef.current) return;
-      setVs('idle');
-      const msg = {
-        'no-speech': t('لم أسمع صوتًا. اضغط «تحدّث الآن» وحاول مرة أخرى.', 'I didn’t hear anything. Press “Speak now” and try again.'),
-        denied: t('تم رفض إذن الميكروفون. يمكنك السماح به من إعدادات المتصفح أو استخدام الكتابة.', 'Microphone permission was denied. Allow it in browser settings or use typing.'),
-        'no-mic': t('لم يُعثر على ميكروفون متصل بالجهاز.', 'No microphone was found.'),
-        network: t('تعذّر الوصول إلى خدمة التعرّف على الكلام في المتصفح (تحتاج اتصالًا بالإنترنت). استخدم الكتابة.', 'The browser speech service is unreachable (requires internet). Please type instead.'),
-        aborted: '', unsupported: t('التعرّف على الكلام غير مدعوم في هذا المتصفح.', 'Speech recognition is not supported in this browser.'),
-        other: t('حدث خطأ في التعرّف على الكلام. حاول مجددًا أو استخدم الكتابة.', 'A speech recognition error occurred. Try again or type instead.'),
-      }[e?.code ?? 'other'];
-      if (msg) { setError(msg); announce(msg, true); }
-    });
-  }, [recSupported, lang, send, speak, announce, t]);
+      setInterim('');
+      if (e instanceof AiError) showError(t('تعذّر تحويل الكلام إلى نص الآن. حاول مرة ثانية أو اكتب إجابتك.', 'Could not transcribe right now. Try again or type your answer.'));
+      else showError(voiceErrorMsg((e as VoiceError)?.code ?? 'other'));
+    }
+  }, [canListen, handleText, announce, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listenRef = useRef(listen);
+  listenRef.current = listen;
 
+  /* ---------------------------------------------------------- session */
   const startSession = async () => {
     setError('');
-    if (!recSupported) { setError(t('التعرّف على الكلام غير مدعوم في هذا المتصفح. جرّب Chrome أو Edge، أو استخدم الكتابة بالأسفل.', 'Speech recognition isn’t supported in this browser. Try Chrome or Edge, or type below.')); return; }
-    setVs('requesting');
+    if (!canListen) { setError(t('التعرّف على الكلام غير مدعوم في هذا المتصفح. جرّب Chrome أو Edge، أو استخدم الكتابة بالأسفل.', 'Speech recognition isn’t supported in this browser. Try Chrome or Edge, or type below.')); return; }
+    setVs('connecting');
     try {
       const stream = await services.voice.requestMicrophone();
       streamRef.current = stream;
       startMeter(stream);
     } catch (e) {
-      setVs('idle');
+      setVs('error');
       const code = (e as VoiceError).code;
       const msg = code === 'denied' ? t('لم يُمنح إذن الميكروفون. لن يتم تسجيل أي صوت. يمكنك السماح به من إعدادات المتصفح، أو متابعة المحادثة كتابةً.', 'Microphone permission was not granted. Nothing is recorded. Allow it in your browser settings, or continue by typing.')
         : code === 'no-mic' ? t('لم يُعثر على ميكروفون. تأكد من توصيله أو استخدم الكتابة.', 'No microphone found. Connect one or type instead.')
@@ -123,52 +196,72 @@ export function VoiceAssistant() {
       return;
     }
     sessionRef.current = true;
-    setInSession(true);
+    setInSession(true); setMuted(false);
     setStartedAt(Date.now());
+    setVs('ready');
     const d = ensure();
     const last = [...d.messages].reverse().find((m) => m.from === 'assistant');
     const opener = d.engine.done
       ? t('ملخصك جاهز للمراجعة. تقدر تروح لصفحة المراجعة وتسمعه وتعتمده.', 'Your summary is ready. Go to the review page to listen to it and approve it.')
       : last?.text ?? '';
-    speak(opener, () => { if (!d.engine.done) listen(); });
+    const ended = await speak(opener);
+    if (ended && !d.engine.done && sessionRef.current) listenRef.current();
   };
 
   const endSession = useCallback(() => {
     sessionRef.current = false;
     setInSession(false);
-    stopListenRef.current();
+    cancelListenRef.current(); stopListenRef.current();
+    cancelListenRef.current = () => {}; stopListenRef.current = () => {};
+    playingRef.current?.stop(); playingRef.current = null;
     services.voice.cancel();
     stopMeter();
     streamRef.current?.getTracks().forEach((tr) => tr.stop());
     streamRef.current = null;
-    setVs('idle'); setInterim('');
+    setVs('disconnected'); setInterim('');
   }, []);
   useEffect(() => () => endSession(), [endSession]);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    streamRef.current?.getAudioTracks().forEach((tr) => { tr.enabled = !next; });
+    if (next && (vs === 'listening')) { cancelListenRef.current(); setVs('ready'); }
+    announce(next ? t('تم كتم الميكروفون', 'Microphone muted') : t('تم تشغيل الميكروفون', 'Microphone on'));
+  };
+
+  const switchToWritten = () => { endSession(); nav('/app/assistant'); };
 
   const lastReply = [...(draft?.messages ?? [])].reverse().find((m) => m.from === 'assistant');
   const sendTyped = async (e: FormEvent) => {
     e.preventDefault();
-    if (!typed.trim()) return;
-    const v = typed; setTyped('');
-    stopListenRef.current();
-    setVs('processing');
-    const reply = await send(v, 'text');
-    if (reply) speak(reply.text, () => { if (sessionRef.current && handsFreeRef.current && !reply.done) listen(); });
-    else setVs('idle');
+    const v = typed.trim();
+    if (!v) return;
+    setTyped('');
+    cancelListenRef.current();
+    stopPlayback();
+    await handleText(v, 'text');
+    if (!sessionRef.current) setVs('disconnected');
   };
 
   const stateLabel: Record<VState, string> = {
-    idle: inSession ? t('جاهز — اضغط «تحدّث الآن»', 'Ready — press “Speak now”') : t('المحادثة الصوتية متوقفة', 'Voice session not started'),
-    requesting: t('بانتظار إذن الميكروفون…', 'Waiting for microphone permission…'),
+    disconnected: t('غير متصل — ابدأ المحادثة الصوتية', 'Disconnected — start the voice conversation'),
+    connecting: t('جارٍ الاتصال بالميكروفون…', 'Connecting to the microphone…'),
+    ready: muted ? t('الميكروفون مكتوم', 'Microphone muted') : t('جاهز — اضغط «تحدّث الآن»', 'Ready — press “Speak now”'),
     listening: t('أستمع إليك…', 'Listening…'),
-    processing: t('أعالج ما قلته…', 'Processing…'),
+    transcribing: t('أحوّل كلامك إلى نص…', 'Transcribing…'),
+    thinking: t('أفكر في الرد…', 'Thinking…'),
     speaking: t('المساعد يتحدث…', 'Assistant speaking…'),
-    paused: t('متوقف مؤقتًا', 'Paused'),
+    paused: t('الصوت متوقف مؤقتًا', 'Playback paused'),
+    error: t('حدث خطأ — حاول مرة ثانية أو اكتب', 'Something went wrong — try again or type'),
   };
+  const busy = vs === 'transcribing' || vs === 'thinking' || vs === 'connecting';
   const msgs = draft?.messages ?? [];
   const questions = msgs.filter((m) => m.from === 'assistant').length - 1;
   const answers = msgs.filter((m) => m.from === 'customer').length;
   const t0 = msgs[0] ? new Date(msgs[0].at).getTime() : startedAt;
+  const sttName = cloudRec && !sttFallback ? 'ElevenLabs Speech-to-Text' : t('خدمة الكلام في المتصفح', 'the browser speech service');
+  const ttsName = status?.tts && !ttsFallback ? 'ElevenLabs Text-to-Speech' : t('صوت المتصفح', 'the browser voice');
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -177,15 +270,25 @@ export function VoiceAssistant() {
           <p className="eyebrow">{t('تفاعل صوتي كامل يسهّل الاستخدام على كبار السن والمكفوفين', 'Full voice interaction for elderly and blind users')}</p>
           <h1 className="type-section font-bold text-navy">{t('المساعد الصوتي الذكي', 'Voice assistant')}</h1>
         </div>
-        <Button variant="ghost" size="sm" icon={<RotateCcw className="size-4" aria-hidden />} onClick={() => { endSession(); restart(); setTimeout(ensure, 0); }}>{t('محادثة جديدة', 'New conversation')}</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" icon={<MessageSquareText className="size-4" aria-hidden />} onClick={switchToWritten}>{t('التبديل إلى الكتابة', 'Switch to written')}</Button>
+          <Button variant="ghost" size="sm" icon={<RotateCcw className="size-4" aria-hidden />} onClick={() => { endSession(); restart(); setTimeout(ensure, 0); }}>{t('محادثة جديدة', 'New conversation')}</Button>
+        </div>
       </div>
 
-      {!recSupported && (
+      <AiNotice status={status} voice className="mb-4" />
+      {!canListen && (
         <Alert tone="warning" className="mb-4" title={t('التعرّف على الكلام غير مدعوم في هذا المتصفح', 'Speech recognition not supported in this browser')}>
-          {t('لن نتظاهر بالتسجيل. يمكنك الكتابة بالأسفل', 'We won’t pretend to record. You can type below')}{ttsSupported ? t('، وسيقرأ المساعد الردود بصوت مسموع.', ' and the assistant will read replies aloud.') : '.'}
+          {t('لن نتظاهر بالتسجيل. يمكنك الكتابة بالأسفل', 'We won’t pretend to record. You can type below')}{ttsSupported || status?.tts ? t('، وسيقرأ المساعد الردود بصوت مسموع.', ' and the assistant will read replies aloud.') : '.'}
         </Alert>
       )}
-      {!ttsSupported && <Alert tone="info" className="mb-4">{t('تحويل النص إلى كلام غير مدعوم هنا؛ ستظهر الردود نصيًا.', 'Text-to-speech is not supported here; replies are shown as text.')}</Alert>}
+      {!ttsSupported && !status?.tts && <Alert tone="info" className="mb-4">{t('تحويل النص إلى كلام غير مدعوم هنا؛ ستظهر الردود نصيًا.', 'Text-to-speech is not supported here; replies are shown as text.')}</Alert>}
+      {(sttFallback || ttsFallback) && (
+        <Alert tone="info" className="mb-4">
+          {t('خدمة ElevenLabs غير متاحة مؤقتًا، نستخدم خدمة الكلام في المتصفح بدلًا منها.', 'ElevenLabs is temporarily unavailable; the browser speech service is used instead.')}
+        </Alert>
+      )}
+      {fallback && <div className="mb-4"><FallbackNotice reason={fallback} /></div>}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
         {/* -------------------------------------------- control panel */}
@@ -200,29 +303,39 @@ export function VoiceAssistant() {
             <div className="my-6 flex h-20 items-center gap-1" aria-hidden>
               {levels.map((v, i) => (
                 <span key={i} className={cn('w-1.5 rounded-full transition-[height] duration-75', vs === 'listening' ? 'bg-sky' : vs === 'speaking' ? 'bg-teal' : 'bg-white/25')}
-                  style={{ height: `${vs === 'speaking' ? 20 + ((i * 37) % 50) : Math.round(v * 100)}%` }} />
+                  style={{ height: `${vs === 'speaking' ? 20 + ((i * 37) % 50) : vs === 'listening' ? Math.round(v * 100) : 6}%` }} />
               ))}
             </div>
             {interim && <p className="mb-4 max-w-sm rounded-xl bg-white/10 px-3 py-2 text-sky" aria-live="off">“{interim}”</p>}
+            {heard && !interim && vs !== 'listening' && (
+              <p className="mb-4 max-w-sm rounded-xl bg-white/10 px-3 py-2 text-sm text-sky">
+                <span className="font-semibold text-white">{t('فهمت منك: ', 'I heard: ')}</span>“{heard}”
+              </p>
+            )}
 
             {!inSession ? (
-              <button type="button" onClick={startSession} disabled={vs === 'requesting'}
+              <button type="button" onClick={startSession} disabled={vs === 'connecting'}
                 className="flex min-h-20 w-full max-w-xs items-center justify-center gap-3 rounded-3xl bg-white px-6 text-xl font-bold text-navy hover:bg-sky disabled:opacity-70">
-                {vs === 'requesting' ? <Loader2 className="size-7 animate-spin" aria-hidden /> : <Phone className="size-7" aria-hidden />}
+                {vs === 'connecting' ? <Loader2 className="size-7 animate-spin" aria-hidden /> : <Phone className="size-7" aria-hidden />}
                 {t('ابدأ المحادثة الصوتية', 'Start voice conversation')}
               </button>
             ) : (
               <div className="grid w-full max-w-xs gap-3">
                 {vs === 'listening' ? (
                   <button type="button" onClick={() => stopListenRef.current()} className="flex min-h-20 items-center justify-center gap-3 rounded-3xl bg-sky px-6 text-xl font-bold text-navy anim-pulse">
-                    <MicOff className="size-7" aria-hidden />{t('انتهيت من الكلام', 'I’m done speaking')}
+                    <Square className="size-7" aria-hidden />{t('انتهيت من الكلام', 'I’m done speaking')}
                   </button>
                 ) : (
-                  <button type="button" onClick={() => { services.voice.cancel(); listen(); }} disabled={vs === 'processing' || done}
+                  <button type="button" onClick={() => listen()} disabled={busy || done || muted}
                     className="flex min-h-20 items-center justify-center gap-3 rounded-3xl bg-white px-6 text-xl font-bold text-navy hover:bg-sky disabled:opacity-60">
-                    <Mic className="size-7" aria-hidden />{t('تحدّث الآن', 'Speak now')}
+                    {busy ? <Loader2 className="size-7 animate-spin" aria-hidden /> : <Mic className="size-7" aria-hidden />}{t('تحدّث الآن', 'Speak now')}
                   </button>
                 )}
+                <button type="button" onClick={toggleMute} aria-pressed={muted}
+                  className={cn('flex min-h-12 items-center justify-center gap-2 rounded-2xl px-5 font-bold', muted ? 'bg-white text-navy' : 'bg-white/10 text-white hover:bg-white/20')}>
+                  {muted ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+                  {muted ? t('إلغاء كتم الميكروفون', 'Unmute microphone') : t('كتم الميكروفون', 'Mute microphone')}
+                </button>
                 <button type="button" onClick={endSession} className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-critical px-5 text-lg font-bold text-white hover:brightness-95">
                   <PhoneOff className="size-6" aria-hidden />{t('إنهاء المحادثة', 'End conversation')}
                 </button>
@@ -235,11 +348,12 @@ export function VoiceAssistant() {
           <div className="space-y-3 border-t border-white/10 px-5 py-4">
             <p className="text-sm font-bold text-sky">{t('التحكم في الصوت', 'Playback')}</p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="light" size="sm" disabled={!ttsSupported || !lastReply} icon={<Volume2 className="size-4" aria-hidden />} onClick={() => lastReply && speak(lastReply.text)}>{t('إعادة آخر رد', 'Replay last reply')}</Button>
+              <Button variant="light" size="sm" disabled={(!ttsSupported && !status?.tts) || !lastReply || vs === 'listening' || busy} icon={<Volume2 className="size-4" aria-hidden />}
+                onClick={() => { if (lastReply) speak(lastReply.text); }}>{t('إعادة آخر رد', 'Repeat last reply')}</Button>
               {vs === 'paused'
-                ? <Button variant="light" size="sm" icon={<Play className="size-4" aria-hidden />} onClick={() => { services.voice.resume(); setVs('speaking'); }}>{t('متابعة', 'Resume')}</Button>
-                : <Button variant="light" size="sm" disabled={vs !== 'speaking'} icon={<Pause className="size-4" aria-hidden />} onClick={() => { services.voice.pause(); setVs('paused'); }}>{t('إيقاف مؤقت', 'Pause')}</Button>}
-              <Button variant="light" size="sm" disabled={vs !== 'speaking' && vs !== 'paused'} icon={<Square className="size-4" aria-hidden />} onClick={() => { services.voice.cancel(); setVs('idle'); }}>{t('إيقاف', 'Stop')}</Button>
+                ? <Button variant="light" size="sm" icon={<Play className="size-4" aria-hidden />} onClick={() => { playingRef.current?.resume(); setVs('speaking'); }}>{t('متابعة', 'Resume')}</Button>
+                : <Button variant="light" size="sm" disabled={vs !== 'speaking'} icon={<Pause className="size-4" aria-hidden />} onClick={() => { playingRef.current?.pause(); setVs('paused'); }}>{t('إيقاف مؤقت', 'Pause')}</Button>}
+              <Button variant="light" size="sm" disabled={vs !== 'speaking' && vs !== 'paused'} icon={<Square className="size-4" aria-hidden />} onClick={() => { stopPlayback(); idle(); }}>{t('إيقاف الصوت', 'Stop playback')}</Button>
             </div>
             <label className="block text-sm">
               <span className="flex justify-between"><span>{t('سرعة القراءة', 'Speech rate')}</span><span className="num">{prefs.speechRate.toFixed(2)}×</span></span>
@@ -269,7 +383,10 @@ export function VoiceAssistant() {
               {msgs.map((m) => (
                 <li key={m.id} className={cn('flex items-start gap-3 rounded-xl border p-3', m.from === 'customer' ? 'border-line bg-surface' : 'border-transparent bg-canvas')}>
                   <span className={cn('shrink-0 text-sm font-bold', m.from === 'customer' ? 'text-navy' : 'text-teal-600')}>{m.from === 'customer' ? t('العميل', 'Customer') : t('مساعد وصل', 'WASL')}</span>
-                  <span className="flex-1 text-[0.95rem]">{m.text}</span>
+                  <span className="flex-1 text-[0.95rem]">
+                    {m.text}
+                    {m.source === 'rules' && status?.ai && <span className="ms-1 text-xs text-ink-muted">· {t('وضع احتياطي (قواعد)', 'Fallback (rules)')}</span>}
+                  </span>
                   <span className="num shrink-0 text-xs text-ink-muted" aria-label={t('الوقت', 'time')}>{mmss(new Date(m.at).getTime() - t0)}</span>
                 </li>
               ))}
@@ -279,19 +396,25 @@ export function VoiceAssistant() {
 
           {done ? (
             <Alert tone="success" title={t('ملخص المحادثة جاهز', 'Conversation summary ready')}>
-              <p>{t('راجع الملخص واستمع إليه واعتمده قبل إنشاء الحالة.', 'Review, listen to and approve the summary before the case is created.')}</p>
+              <p>{t('راجع الملخص واستمع إليه واعتمده قبل إنشاء الحالة. يمكنك اعتماده بصوتك من صفحة المراجعة.', 'Review, listen to and approve the summary before the case is created. You can approve it by voice on the review page.')}</p>
               <Button className="mt-3" icon={<FileText className="size-5" aria-hidden />} onClick={() => { endSession(); nav('/app/review'); }}>{t('مراجعة الملخص', 'Review summary')}</Button>
             </Alert>
           ) : (
             <form onSubmit={sendTyped} className="card p-3">
               <label htmlFor="voice-typed" className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold"><Keyboard className="size-4" aria-hidden />{t('بديل نصي: اكتب إجابتك', 'Text fallback: type your answer')}</label>
               <div className="flex gap-2">
-                <input id="voice-typed" value={typed} onChange={(e) => setTyped(e.target.value)} className="field-input" />
-                <Button type="submit" disabled={vs === 'processing'}>{t('إرسال', 'Send')}</Button>
+                <input id="voice-typed" value={typed} maxLength={LIMITS.maxMessageChars} onChange={(e) => setTyped(e.target.value)} className="field-input" />
+                <Button type="submit" disabled={busy}>{t('إرسال', 'Send')}</Button>
               </div>
             </form>
           )}
-          <p className="text-xs text-ink-muted">{t('يستخدم هذا النموذج خدمة الكلام المدمجة في المتصفح (Web Speech API). قد يرسل بعض المتصفحات الصوت إلى خدمة التعرّف الخاصة بها. ', 'This prototype uses the browser’s built-in Web Speech API; some browsers send audio to their own recognition service. ')}{l(services.assistant.label)}</p>
+          <p className="text-xs text-ink-muted">
+            {t(`التعرّف على الكلام: ${sttName}. القراءة الصوتية: ${ttsName}. `, `Speech recognition: ${sttName}. Spoken replies: ${ttsName}. `)}
+            {cloudRec && !sttFallback
+              ? t('يُسجَّل كل رد كمقطع واحد بعد انتهائك من الكلام، ولا يُحفظ الصوت. ', 'Each answer is recorded as one clip after you finish speaking; audio is not stored. ')
+              : t('قد يرسل بعض المتصفحات الصوت إلى خدمة التعرّف الخاصة بها. ', 'Some browsers send audio to their own recognition service. ')}
+            {engineLabel(status, t, l)}
+          </p>
         </div>
       </div>
     </div>

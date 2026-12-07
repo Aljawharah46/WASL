@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, FileCheck2, HelpCircle, Lock, MessageSquarePlus, Play, Scale, ShieldAlert, Users, Wrench, XCircle } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, FileCheck2, HelpCircle, Landmark, Lock, MessageSquarePlus, Play, Scale, ShieldAlert, Users, Wrench } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
 import { services, WaslError } from '../../services';
@@ -8,7 +8,8 @@ import { Alert, Badge, Button, Card, EmptyState, Field, KeyVal, Modal, Tabs, Tex
 import { CaseHistory, CustomerInfo, IncidentAlert, PassportCard, SummaryBlock } from '../../components/case/CaseParts';
 import { can, canResolve, maskedCustomer, orgCanSee, pendingReview } from '../../lib/permissions';
 import { orgName, deptName } from '../../services/mock/caseOps';
-import { PRIORITIES, REGIONS, SERVICES, TASK_STATUSES } from '../../lib/labels';
+import { GOV_SERVICES, PRIORITIES, REGIONS, SERVICES, TASK_STATUSES, arHours } from '../../lib/labels';
+import { slaProgress } from '../../services/mock/govOps';
 import { useNow } from '../../hooks/useNow';
 import { fmtDateTime, fmtRelative, fmtRemaining } from '../../lib/utils';
 import type { CaseRecord, CaseTask } from '../../types';
@@ -61,7 +62,7 @@ export function OrgCaseDetail() {
       {/* context — only when it applies */}
       {proposedToMe && active && (
         <Alert tone="info" title={t('اقتُرح إسناد هذه الحالة إلى جهتكم', 'This case is proposed to your organization')}>
-          {t(`تبقى ${l(orgName(s, c.responsibleOrgId))} مسؤولة حتى تقبلوا الحالة. راجعوا الملخص أدناه ثم اقبلوا أو ارفضوا.`, `${l(orgName(s, c.responsibleOrgId))} stays accountable until you accept. Review the summary below, then accept or reject.`)}
+          {t(`تبقى ${l(orgName(s, c.responsibleOrgId))} مسؤولة حتى تقبلوا الحالة. راجعوا الملخص أدناه ثم اقبلوها، أو قدّموا طلب إعادة إسناد مع ذكر السبب.`, `${l(orgName(s, c.responsibleOrgId))} stays accountable until you accept. Review the summary below, then accept it or submit a reassignment request with a reason.`)}
         </Alert>
       )}
       {responsible && active && (review || c.pendingTransfer) && (
@@ -91,11 +92,12 @@ export function OrgCaseDetail() {
 
       <PassportCard c={c} state={s} viewerOrgId={me} />
       {c.incidentId && <IncidentAlert c={c} state={s} />}
+      {c.gov && <GovContract c={c} />}
       {c.escalationReviewed && active && <Alert tone="critical" title={t('ملاحظة الجهة المنظمة', 'Regulator note')}>{c.escalationReviewed.note}</Alert>}
 
       {/* the employee understands the issue before deciding */}
       <Card className="p-5" aria-labelledby="sum-h">
-        <h2 id="sum-h" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-muted"><FileCheck2 className="size-4 text-teal-600" aria-hidden />{t('الملخص المعتمد من العميل', 'Customer-approved summary')}</h2>
+        <h2 id="sum-h" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-muted"><FileCheck2 className="size-4 text-teal-600" aria-hidden />{c.gov ? t('الملخص المعتمد من الجهة الحكومية', 'Summary approved by the government entity') : t('الملخص المعتمد من العميل', 'Customer-approved summary')}</h2>
         <SummaryBlock c={c} />
         <div className="mt-4"><CustomerInfo name={cust.name} phone={cust.phone} region={c.summary.region ? l(REGIONS[c.summary.region]) : undefined} approvedAt={c.approvedAt} /></div>
       </Card>
@@ -115,7 +117,7 @@ export function OrgCaseDetail() {
                   onClick={() => { if (run(() => services.cases.accept(c.id, actor, confirmed), t('تم قبول الحالة وإشعار العميل', 'Case accepted and customer notified'))) setConfirmed(false); }}>
                   {t('قبول الحالة', 'Accept case')}
                 </Button>
-                <Button variant="outline" icon={<XCircle className="size-5" aria-hidden />} onClick={() => setModal('reject')}>{t('رفض الحالة', 'Reject case')}</Button>
+                <Button variant="outline" icon={<ArrowLeftRight className="size-5" aria-hidden />} onClick={() => setModal('reject')}>{t('طلب إعادة إسناد', 'Request reassignment')}</Button>
               </div>
             </div>
           ) : review || c.pendingTransfer ? (
@@ -133,10 +135,10 @@ export function OrgCaseDetail() {
               <div className="flex flex-wrap gap-2">
                 <Button variant="outline" icon={<MessageSquarePlus className="size-5" aria-hidden />} onClick={() => setModal('update')}>{t('إضافة تحديث', 'Add update')}</Button>
                 {can(user, 'case.collaborate') && <Button variant="outline" icon={<Users className="size-5" aria-hidden />} onClick={() => setModal('coop')}>{t('طلب تعاون', 'Request collaboration')}</Button>}
-                {can(user, 'case.scope_review') && <Button variant="outline" icon={<Scale className="size-5" aria-hidden />} onClick={() => setModal('scope')}>{t('طلب مراجعة الاختصاص', 'Request scope review')}</Button>}
+                {can(user, 'case.scope_review') && <Button variant="outline" icon={<Scale className="size-5" aria-hidden />} onClick={() => setModal('scope')}>{t('طلب إعادة إسناد', 'Request reassignment')}</Button>}
                 {canResolve(user, c) && <Button variant="secondary" icon={<CheckCircle2 className="size-5" aria-hidden />} onClick={() => setModal('resolve')}>{t('إكمال المعالجة', 'Complete processing')}</Button>}
               </div>
-              {!canResolve(user, c) && <p className="mt-2 text-sm text-ink-muted">{t('الحالات الفنية يكمل معالجتها مقدم الخدمة؛ اطلب تعاونه أو مراجعة الاختصاص.', 'Technical cases are completed by the provider — request collaboration or a scope review.')}</p>}
+              {!canResolve(user, c) && <p className="mt-2 text-sm text-ink-muted">{t('الحالات الفنية يكمل معالجتها مقدم الخدمة؛ اطلب تعاونه أو قدّم طلب إعادة إسناد.', 'Technical cases are completed by the provider — request collaboration or submit a reassignment request.')}</p>}
               {openMandatory.length > 0 && <p className="mt-2 text-sm text-high">{t(`لا يمكن إكمال المعالجة قبل اكتمال ${openMandatory.length} مهمة تعاون إلزامية.`, `Processing can’t be completed until ${openMandatory.length} mandatory task(s) are done.`)}</p>}
             </div>
           ) : null}
@@ -279,16 +281,16 @@ function CaseModals({ c, modal, setModal, run: runRaw, error, setError, proposed
 
   return (
     <>
-      <Modal open={modal === 'reject' || scope} onClose={close} title={scope ? t('طلب مراجعة الاختصاص', 'Request a scope review') : t('رفض الحالة', 'Reject the case')}
+      <Modal open={modal === 'reject' || scope} onClose={close} title={t('طلب إعادة إسناد', 'Reassignment request')}
         footer={footer(<Button onClick={() => { setTried(true); if (!reason.trim()) return;
           run(() => scope ? services.cases.requestScopeReview(c.id, actor!, reason, text) : services.cases.reject(c.id, actor!, reason, text), t('أُرسل الطلب للمراجعة', 'Submitted for review')); }}>{t('إرسال للمراجعة', 'Submit for review')}</Button>)}>
         {error && <Alert tone="critical">{error}</Alert>}
         <p className="text-sm text-ink">
           {proposedToMe
             ? t(`لن تنتقل الحالة إلى جهتكم. تبقى ${l(orgName(s, c.responsibleOrgId))} مسؤولة، ويقيّم وصل الحالة مركزيًا.`, `The case won’t move to you. ${l(orgName(s, c.responsibleOrgId))} stays accountable and WASL evaluates the case centrally.`)
-            : t('لا تختار جهتكم الجهة التالية. يقيّم وصل الحالة مركزيًا، ويحيلها لمراجعة بشرية عند عدم الوضوح. تبقى جهتكم مسؤولة وتستمر المهلة الأصلية حتى يُحسم الأمر.', 'Your organization does not choose the next owner. WASL evaluates the case centrally and sends it to human review when unclear. You stay accountable and the original deadline keeps running until it is settled.')}
+            : t('تلتزم جهتكم بالحالة المسندة إليها، ويمكنكم فقط تقديم طلب إعادة إسناد. يراجع موظف وصل سبب الطلب ويقرر الجهة المختصة؛ وإذا لم يكن السبب مبررًا يُسجَّل الطلب «إعادة إسناد غير مبررة». تبقى جهتكم مسؤولة وتستمر المهلة الأصلية حتى يُحسم الأمر.', 'Your organization stays responsible for its assigned case and can only submit a reassignment request. A WASL staff member reviews the reason and decides the competent organization; if the reason is not justified, the request is recorded as an “unjustified reassignment”. You stay accountable and the original deadline keeps running until it is settled.')}
         </p>
-        <TextArea label={scope ? t('سبب طلب المراجعة (إلزامي)', 'Reason (required)') : t('سبب الرفض (إلزامي)', 'Rejection reason (required)')} value={reason} onChange={(e) => setReason(e.target.value)}
+        <TextArea label={t('سبب طلب إعادة الإسناد (إلزامي)', 'Reason for reassignment (required)')} value={reason} onChange={(e) => setReason(e.target.value)}
           error={err(!reason.trim(), t('السبب مطلوب', 'A reason is required'))} placeholder={t('مثال: رقم الخدمة غير مسجل لدينا', 'e.g. The service number is not registered with us')} />
         <TextArea label={t('معلومات أو أدلة داعمة (اختياري)', 'Supporting information or evidence (optional)')} value={text} onChange={(e) => setText(e.target.value)} rows={3} />
       </Modal>
@@ -322,5 +324,35 @@ function CaseModals({ c, modal, setModal, run: runRaw, error, setError, proposed
         {c.escalated && <p className="flex items-center gap-1.5 text-sm text-ink-muted"><ShieldAlert className="size-4" aria-hidden />{t('ستُشعر الجهة المنظمة بإغلاق هذه الحالة المصعّدة.', 'The regulator will be notified that this escalated case was closed.')}</p>}
       </Modal>
     </>
+  );
+}
+
+/** Government case: the contracted service, its SLA and the critical-service class (from the entity's contract). */
+function GovContract({ c }: { c: CaseRecord }) {
+  const { t, l } = usePrefs();
+  const s = useAppState();
+  useNow(30_000);
+  const g = c.gov!;
+  const e = (s.gov ?? []).find((x) => x.id === g.entityId);
+  const site = e?.sites.find((x) => x.id === g.siteId);
+  const p = slaProgress(c)!;
+  const pct = Math.round(p.used * 100);
+  return (
+    <Card className="p-5" aria-labelledby="gov-h">
+      <h2 id="gov-h" className="mb-3 flex flex-wrap items-center gap-2 font-bold text-navy">
+        <Landmark className="size-5 text-teal-600" aria-hidden />{t('جهة حكومية — بيانات العقد', 'Government entity — contract details')}
+        {g.critical && <Badge tone="critical">{t('خدمة حرجة', 'Critical service')}</Badge>}
+      </h2>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <KeyVal k={t('الجهة', 'Entity')} v={e ? l(e.name) : '—'} />
+        <KeyVal k={t('الموقع', 'Site')} v={site ? `${l(site.name)} — ${l(REGIONS[site.region])}` : '—'} />
+        <KeyVal k={t('الخدمة', 'Service')} v={l(GOV_SERVICES[g.serviceKind])} />
+        <KeyVal k={t('رقم العقد', 'Contract No.')} v={<span className="ltr-text num" dir="ltr">{g.contractId}</span>} />
+        <KeyVal k={t('مستوى الخدمة المتفق عليه', 'Agreed service level')} v={t(`إصلاح خلال ${arHours(g.slaHours)}`, `Repair within ${g.slaHours} hours`)} />
+        <KeyVal k={t('المستهلك من المهلة', 'SLA used')} v={<span className={p.breached ? 'num font-bold text-critical' : p.alert ? 'num font-bold text-high' : 'num'}>{c.resolution ? (p.met ? t('حُلّت ضمن المهلة', 'Resolved within SLA') : t('حُلّت بعد المهلة', 'Resolved after SLA')) : `${pct}%`}</span>} />
+      </dl>
+      {!c.resolution && p.alert && <Alert tone={p.breached ? 'critical' : 'warning'} className="mt-3">{p.breached ? t('تجاوزت الحالة مهلة العقد.', 'The case passed the contract SLA.') : t('استُهلك 75% أو أكثر من مهلة العقد — أعطِ الحالة أولوية.', '75% or more of the contract SLA is used — prioritise this case.')}</Alert>}
+      <p className="mt-3 text-xs text-ink-muted">{t('الأولوية حسب شدة الانقطاع وعدد المتأثرين وأهمية الخدمة — لا تتأثر بقيمة العقد أو الدفع. بيانات الجهات الحكومية مصنفة ومحمية بصلاحيات وصول مقيدة.', 'Priority follows severity, affected users and service criticality — never contract value or payment. Government entity data is classified and protected by restricted access.')}</p>
+    </Card>
   );
 }

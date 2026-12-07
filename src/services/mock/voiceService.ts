@@ -4,6 +4,7 @@
  * Synthesis: speechSynthesis. Nothing is faked: unsupported features are reported.
  */
 import type { VoiceService } from '../contracts';
+import { stopCloudAudio } from '../ai/audioBus';
 
 /* minimal typings for the (non-standard) SpeechRecognition API */
 interface SRResultEvent { resultIndex: number; results: { length: number; [i: number]: { isFinal: boolean; 0: { transcript: string } } } }
@@ -117,6 +118,7 @@ export const browserVoiceService: VoiceService = {
 
   speak(text, { lang, rate = 1, pitch = 1, voiceURI, onEnd }) {
     if (!('speechSynthesis' in window)) { onEnd?.(); return; }
+    stopCloudAudio(); // never two voices at once
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     const v = pickVoice(lang, voiceURI);
@@ -127,7 +129,7 @@ export const browserVoiceService: VoiceService = {
   },
   pause: () => window.speechSynthesis?.pause(),
   resume: () => window.speechSynthesis?.resume(),
-  cancel: () => window.speechSynthesis?.cancel(),
+  cancel: () => { stopCloudAudio(); window.speechSynthesis?.cancel(); },
 };
 
 export const hasSynthesisVoiceFor = (lang: string) => !!pickVoice(lang);

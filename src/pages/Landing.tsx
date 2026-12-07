@@ -40,7 +40,8 @@ export function Landing() {
 function Hero() {
   const { t } = usePrefs();
   const [src, setSrc] = useState('/images/riyadh.jpg');
-  const btn = 'inline-flex min-h-14 items-center justify-center gap-2.5 rounded-lg bg-white px-4 text-base font-medium text-ink transition-colors hover:bg-brand-mist sm:gap-5 sm:px-7 sm:text-lg';
+  const btn = 'flex min-h-14 w-full flex-1 items-center justify-center gap-2.5 rounded-lg bg-white px-3 text-base font-medium text-ink transition-colors hover:bg-brand-mist sm:gap-4 sm:px-6 sm:text-lg';
+  const arrow = <ArrowLeft className="size-6 shrink-0 ltr:rotate-180" aria-hidden />;
   return (
     <section aria-labelledby="hero-title" className="relative isolate overflow-hidden bg-brand-navy">
       <img src={src} alt="" aria-hidden onError={() => setSrc('')}
@@ -52,10 +53,14 @@ function Hero() {
           {t('منظومة ذكية تربط مقدمي خدمات الاتصالات ومنصات الوساطة، لتسهيل متابعة حالات العملاء وتبادل المعلومات بين الجهات، حيث تروي قصتك مرة واحدة وتنتقل تفاصيلها بين الجهات المعنية حتى الوصول إلى الحل.',
             'An intelligent ecosystem connecting telecommunications service providers and intermediary platforms to simplify customer case tracking and information sharing. Tell your story once, and its details travel between the relevant entities until a resolution is reached.')}
         </p>
-        <div className="mt-10 flex flex-wrap justify-center gap-3 sm:gap-4">
-          <Hint hint={HINTS.individuals}><Link to="/individuals" className={btn}>{t('بوابة الأفراد', 'Individuals portal')}<ArrowLeft className="size-6 shrink-0 ltr:rotate-180" aria-hidden /></Link></Hint>
-          <Hint hint={HINTS.entities}><Link to="/entities-portal" className={btn}>{t('بوابة الجهات', 'Organizations portal')}<ArrowLeft className="size-6 shrink-0 ltr:rotate-180" aria-hidden /></Link></Hint>
-        </div>
+        {/* three portals: one row of equal buttons on desktop; on phones two on the first row and the third centred below */}
+        <ul className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+          <li className="flex"><Hint block hint={HINTS.individuals}><Link to="/individuals" className={btn}>{t('بوابة الأفراد', 'Individuals Portal')}{arrow}</Link></Hint></li>
+          <li className="flex"><Hint block hint={HINTS.entities}><Link to="/entities-portal" className={btn}>{t('بوابة الجهات', 'Entities Portal')}{arrow}</Link></Hint></li>
+          <li className="col-span-2 flex w-[calc(50%-0.375rem)] justify-self-center sm:w-[calc(50%-0.5rem)] md:col-span-1 md:w-full">
+            <Hint block hint={HINTS.government}><Link to="/government" className={btn}>{t('البوابة الحكومية', 'Government Portal')}{arrow}</Link></Hint>
+          </li>
+        </ul>
       </div>
     </section>
   );

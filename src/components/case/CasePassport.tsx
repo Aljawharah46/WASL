@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Check, Copy, Download, Eye, EyeOff, FileText, Receipt, Share2, Smartphone, Wifi } from 'lucide-react';
+import { Check, Copy, Download, Eye, EyeOff, FileText, Network, Receipt, Share2, Smartphone, Wifi } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
-import { PriorityBadge, StatusBadge } from '../ui';
+import { Badge, PriorityBadge, StatusBadge } from '../ui';
 import { Logo, symbolUrl } from '../brand/Logo';
 import { orgName, orgOf } from '../../services/mock/caseOps';
-import { REGIONS, SERVICES } from '../../lib/labels';
+import { GOV_SERVICES, REGIONS, SERVICES, arHours } from '../../lib/labels';
 import { USERS } from '../../data/orgs';
 import { cn, fmtRelative } from '../../lib/utils';
 import { useNow } from '../../hooks/useNow';
@@ -31,8 +31,8 @@ const maskId = (v?: string) => { const d = digits(v); return d.length >= 6 ? `${
 /** نورة ع. القحطاني — middle names reduced to an initial */
 const maskName = (v: string) => { const p = v.trim().split(/\s+/); return p.length < 3 ? v : [p[0], ...p.slice(1, -1).map((x) => `${x[0]}.`), p.at(-1)].join(' '); };
 
-const ICON: Record<ServiceType, typeof Wifi> = { home_internet: Wifi, mobile_network: Smartphone, billing: Receipt, other: FileText };
-const MRZ_SERVICE: Record<ServiceType, string> = { home_internet: 'INTERNET', mobile_network: 'MOBILE', billing: 'BILLING', other: 'OTHER' };
+const ICON: Record<ServiceType, typeof Wifi> = { home_internet: Wifi, mobile_network: Smartphone, billing: Receipt, other: FileText, enterprise: Network };
+const MRZ_SERVICE: Record<ServiceType, string> = { home_internet: 'INTERNET', mobile_network: 'MOBILE', billing: 'BILLING', other: 'OTHER', enterprise: 'GOVNET' };
 const MRZ_PRIORITY: Record<Priority, string> = { critical: 'P1', high: 'P2', normal: 'P3' };
 const MRZ_REGION: Record<Region, string> = { riyadh: 'RIY', jeddah: 'JED', dammam: 'DMM', makkah: 'MKK', madinah: 'MED', other: 'OTH' };
 const mrzWord = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, '<').replace(/^<|<$/g, '');
@@ -87,9 +87,12 @@ export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: App
   const rem = remaining(c, lang, now);
   const Icon = ICON[c.summary.service] ?? FileText;
   const region = c.summary.region ?? holder?.region;
-  const channel = c.channel === 'voice' ? t('المساعد الصوتي', 'Voice assistant') : t('مساعد وصل (محادثة)', 'WASL Assistant (chat)');
+  const gov = c.gov;
+  const entity = gov ? (s.gov ?? []).find((e) => e.id === gov.entityId) : undefined;
+  const site = gov ? entity?.sites.find((x) => x.id === gov.siteId) : undefined;
+  const channel = gov ? t('البوابة الحكومية', 'Government portal') : c.channel === 'voice' ? t('المساعد الصوتي', 'Voice assistant') : t('مساعد وصل (محادثة)', 'WASL Assistant (chat)');
   const H = `h${headingLevel}` as const;
-  const url = `${window.location.origin}/app/cases/${c.id}`;
+  const url = `${window.location.origin}${gov ? '/government' : '/app'}/cases/${c.id}`;
 
   const mrz = useMemo(() => {
     const created = new Date(c.createdAt);
@@ -105,7 +108,14 @@ export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: App
     { k: t('نوع الحالة', 'Type'), v: t(...caseType(c)) },
     { k: t('التصنيف الفرعي', 'Subcategory'), v: c.summary.title },
     { k: t('قناة الرفع', 'Channel'), v: channel },
-    {
+    ...(gov ? [
+      { k: t('الجهة', 'Entity'), v: entity ? l(entity.name) : '—' },
+      { k: t('الموقع', 'Site'), v: site ? `${l(site.name)} — ${l(REGIONS[site.region])}` : '—' },
+      { k: t('الخدمة', 'Service'), v: `${l(GOV_SERVICES[gov.serviceKind])} — ${l(orgName(s, c.summary.providerId ?? c.responsibleOrgId))}` },
+      { k: t('رقم العقد', 'Contract No.'), v: gov.contractId, ltr: true },
+      { k: t('مستوى الخدمة المتفق عليه', 'Agreed service level'), v: t(`إصلاح خلال ${arHours(gov.slaHours)}`, `Repair within ${gov.slaHours} hours`) },
+      ...(gov.critical ? [{ k: t('تصنيف الخدمة', 'Service class'), v: <Badge tone="critical">{t('خدمة حرجة', 'Critical service')}</Badge> }] : []),
+    ] : [{
       k: t('رقم الخدمة', 'Service No.'),
       v: (
         <span className="inline-flex items-center gap-1.5">
@@ -120,7 +130,7 @@ export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: App
     },
     { k: t('صاحب الحالة', 'Holder'), v: holder ? maskName(holder.fullName ?? holder.name) : '—' },
     { k: t('الهوية الوطنية', 'National ID'), v: maskId(holder?.nationalId), ltr: true },
-    { k: t('المدينة', 'City'), v: region ? l(REGIONS[region]) : '—' },
+    { k: t('المدينة', 'City'), v: region ? l(REGIONS[region]) : '—' }]),
     { k: t('الجهة المسؤولة', 'Responsible Entity'), v: `${l(orgName(s, c.responsibleOrgId))} (${orgKind})` },
     { k: t('الأولوية', 'Priority'), v: <PriorityBadge level={c.priority.level} /> },
     { k: t('الحالة', 'Status'), v: <StatusBadge status={c.status} /> },

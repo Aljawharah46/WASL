@@ -1,12 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, Inbox, Link2, ListChecks, Loader, Scale, Search, ShieldAlert, SlidersHorizontal, TimerOff } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Inbox, Link2, ListChecks, Loader, Scale, Search, ShieldAlert, SlidersHorizontal, TimerOff, Landmark, AlarmClock } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
 import { Badge, Card, DeadlineChip, EmptyState, PageHeader, PriorityBadge, Select, Tabs } from '../../components/ui';
 import { CaseStatusBadge } from '../../components/case/CaseParts';
 import { pendingReview, visibleCasesForOrg } from '../../lib/permissions';
-import { PRIORITIES, REGIONS, SERVICES } from '../../lib/labels';
+import { PRIORITIES, REGIONS, SERVICES, arHours } from '../../lib/labels';
 import { useNow } from '../../hooks/useNow';
 import { cn } from '../../lib/utils';
 import { orgName } from '../../services/mock/caseOps';
@@ -182,9 +182,11 @@ export function OrgInbox() {
 /** Compact, conditional indicators (shown only when they apply). */
 function Indicators({ c }: { c: CaseRecord }) {
   const { t } = usePrefs();
-  if (!c.incidentId && !c.escalated) return null;
+  if (!c.incidentId && !c.escalated && !c.gov) return null;
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
+      {c.gov?.critical && <Badge tone="critical" icon={<Landmark className="size-3" aria-hidden />}>{t('خدمة حرجة', 'Critical service')}</Badge>}
+      {c.gov && <Badge tone="navy" icon={<AlarmClock className="size-3" aria-hidden />}>{t(`مهلة العقد ${arHours(c.gov.slaHours)} · ${c.gov.contractId}`, `Contract SLA ${c.gov.slaHours} h · ${c.gov.contractId}`)}</Badge>}
       {c.incidentId && <Badge tone="high" icon={<Link2 className="size-3" aria-hidden />}>{t('عطل مشترك', 'Shared outage')}</Badge>}
       {c.escalated && <Badge tone="critical" icon={<ShieldAlert className="size-3" aria-hidden />}>{t('مُصعّدة', 'Escalated')}</Badge>}
     </div>

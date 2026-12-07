@@ -201,4 +201,4 @@ export function useAuth() {
 }
 
 export const homeFor = (role: User['role']) =>
-  role === 'customer' ? '/app' : role === 'regulator' || role === 'operations' ? '/regulator' : '/org';
+  role === 'customer' ? '/app' : role === 'government' ? '/government' : role === 'regulator' || role === 'operations' ? '/regulator' : '/org';

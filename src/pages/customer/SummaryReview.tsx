@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Eye, FileText, Keyboard, MessageCircle, Mic, Pencil, Square, Volume2 } from 'lucide-react';
+import { CheckCircle2, Eye, FileText, Keyboard, Loader2, MessageCircle, Mic, Pencil, Square, Volume2 } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
-import { useAssistantSession } from '../../hooks/useAssistantSession';
+import { useAiStatus, useAssistantSession } from '../../hooks/useAssistantSession';
+import { AiError, transcribe } from '../../services/ai/client';
+import { cloudRecordingSupported, recordUtterance, type PlayHandle } from '../../services/ai/speech';
+import { classifyApproval } from '../../services/ai/approval';
+import { WaslError } from '../../services/mock/caseOps';
 import { useSpeech } from '../../hooks/useSpeech';
 import { Alert, Button, Card, EmptyState, Field, KeyVal, LinkButton, Select, TextArea } from '../../components/ui';
 import { services } from '../../services';
-import { REGIONS, SERVICES } from '../../lib/labels';
+import { CUSTOMER_SERVICES, REGIONS, SERVICES } from '../../lib/labels';
 import { useAppState } from '../../store/store';
 import type { CaseSummary, Region, ServiceType } from '../../types';
 import { cn } from '../../lib/utils';
@@ -18,16 +22,23 @@ export function SummaryReview() {
   const s = useAppState();
   const { draft } = useAssistantSession();
   const nav = useNavigate();
-  const { speak: say } = useSpeech();
+  const { play, lang } = useSpeech();
+  const status = useAiStatus();
+  const playing = useRef<PlayHandle | null>(null);
+  const approving = useRef(false); // duplicate-submission guard (button, Enter and voice share it)
+  const voiceAbort = useRef<() => void>(() => {});
+  const [voiceStep, setVoiceStep] = useState<'idle' | 'speaking' | 'listening' | 'transcribing'>('idle');
+  const [heard, setHeard] = useState('');
+  const [voiceMsg, setVoiceMsg] = useState('');
   const [form, setForm] = useState<CaseSummary | null>(draft?.summary ?? null);
   const [editing, setEditing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({});
-  const providers = s.orgs.filter((o) => o.type === 'provider' && o.id !== 'nitaq');
+  const providers = s.orgs.filter((o) => o.type === 'provider' && o.id !== 'nitaq' && o.handles.some((h) => h !== 'enterprise'));
 
   useEffect(() => { if (draft?.summary && !form) setForm(draft.summary); }, [draft?.summary, form]);
-  useEffect(() => () => services.voice.cancel(), []);
+  useEffect(() => () => { voiceAbort.current(); playing.current?.stop(); services.voice.cancel(); }, []);
 
   if (!form || !user) {
     return (
@@ -51,11 +62,21 @@ export function SummaryReview() {
     form.previousRef ? `${t('رقم البلاغ السابق', 'Previous reference')}: ${form.previousRef.split('').join(' ')}.` : '',
   ].join(' ');
 
-  const listen = () => {
-    if (speaking) { services.voice.cancel(); setSpeaking(false); return; }
+  const canPlay = services.voice.synthesisSupported() || !!status?.tts;
+  const canHear = (!!status?.stt && cloudRecordingSupported()) || services.voice.recognitionSupported();
+
+  const stopAudio = () => { playing.current?.stop(); playing.current = null; services.voice.cancel(); setSpeaking(false); };
+  const say = async (text: string) => {
+    stopAudio();
     setSpeaking(true);
-    say(spoken, () => setSpeaking(false));
+    const h = await play(text);
+    playing.current = h;
+    const r = await h.done;
+    if (playing.current === h) playing.current = null;
+    setSpeaking(false);
+    return r !== 'stopped';
   };
+  const listen = () => { if (speaking) { stopAudio(); return; } void say(spoken); };
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -65,14 +86,78 @@ export function SummaryReview() {
     return !Object.keys(e).length;
   };
 
+  /** The ONLY path that creates a case — used by the button and by spoken approval alike. */
   const approve = () => {
+    if (approving.current) return;
     if (!validate()) { setEditing(true); announce(t('يرجى تصحيح الحقول المطلوبة', 'Please fix the required fields'), true); return; }
+    approving.current = true;
     setBusy(true);
-    services.voice.cancel();
+    voiceAbort.current(); stopAudio();
     const channel = draft?.messages.some((m) => m.from === 'customer' && m.channel === 'voice') ? 'voice' : 'text';
-    const c = services.cases.createFromSummary({ customer: user, summary: form, conversation: draft?.messages ?? [], channel });
-    announce(t(`تم إنشاء جواز الحالة ${c.id}`, `Case Passport ${c.id} created`), true);
-    nav(`/app/cases/${c.id}?new=1`);
+    try {
+      const c = services.cases.createFromSummary({ customer: user, summary: form, conversation: draft?.messages ?? [], channel });
+      announce(t(`تم إنشاء جواز الحالة ${c.id}`, `Case Passport ${c.id} created`), true);
+      nav(`/app/cases/${c.id}?new=1`);
+    } catch (e) {
+      setBusy(false);
+      const msg = e instanceof WaslError ? l(e.msg) : t('تعذّر إنشاء الحالة.', 'Could not create the case.');
+      setVoiceMsg(msg); announce(msg, true);
+      if (!(e instanceof WaslError)) approving.current = false;
+    }
+  };
+
+  /** Record ONE spoken answer (ElevenLabs when configured, browser recognition otherwise). */
+  const hearOnce = async (): Promise<string> => {
+    if (status?.stt && cloudRecordingSupported()) {
+      const stream = await services.voice.requestMicrophone();
+      try {
+        const rec = recordUtterance(stream, { maxMs: 10_000, noSpeechMs: 7000 });
+        voiceAbort.current = rec.cancel;
+        const blob = await rec.result;
+        setVoiceStep('transcribing');
+        try { return (await transcribe(blob, prefsLang())).text.trim(); }
+        catch (e) { if (!(e instanceof AiError) || !services.voice.recognitionSupported()) throw e; }
+      } finally { stream.getTracks().forEach((tr) => tr.stop()); voiceAbort.current = () => {}; }
+      setVoiceStep('listening');
+    }
+    const { result, stop } = services.voice.listen({ lang });
+    voiceAbort.current = stop;
+    try { return (await result).trim(); } finally { voiceAbort.current = () => {}; }
+  };
+  const prefsLang = () => (lang.startsWith('ar') ? 'ar' : 'en') as 'ar' | 'en';
+
+  const confirmByVoice = async (withSummary = true, attempt = 0): Promise<void> => {
+    if (editing || busy) return;
+    setVoiceMsg(''); setHeard('');
+    setVoiceStep('speaking');
+    const ask = t('إذا كل المعلومات صحيحة قل: «اعتمد». وإذا تبي تعدّل شي قل: «تعديل».', 'If everything is correct, say “approve”. To change something, say “edit”.');
+    const ok = await say(withSummary ? `${spoken} ${ask}` : ask);
+    if (!ok) { setVoiceStep('idle'); return; }
+    setVoiceStep('listening');
+    announce(t('أستمع لتأكيدك', 'Listening for your confirmation'));
+    let text = '';
+    try { text = await hearOnce(); } catch (e) {
+      setVoiceStep('idle');
+      const code = (e as { code?: string })?.code;
+      if (code === 'aborted') return;
+      setVoiceMsg(code === 'no-speech' ? t('ما سمعت ردك. اضغط الزر وحاول مرة ثانية، أو استخدم زر «اعتماد الملخص».', 'I didn’t hear your answer. Try again, or use the “Approve summary” button.')
+        : t('تعذّر الاستماع الآن. استخدم زر «اعتماد الملخص» أو «تعديل».', 'Could not listen right now. Use the “Approve summary” or “Edit” buttons.'));
+      return;
+    }
+    setHeard(text);
+    setVoiceStep('idle');
+    const intent = classifyApproval(text);
+    if (intent === 'approve') { approve(); return; }
+    if (intent === 'correct') {
+      setEditing(true);
+      const m = t('تمام، عدّل المعلومة في النموذج واحفظها، ثم اعتمد الملخص. أو ارجع للمحادثة الصوتية وقل التصحيح.', 'Okay — edit the field in the form and save, then approve. Or go back to the voice conversation and say the correction.');
+      setVoiceMsg(m); void say(m);
+      return;
+    }
+    // ambiguous ("yes", hesitation, anything else) → never approve; ask for clarification
+    const m = t('ما تأكدت من ردك. ما راح أعتمد شي إلا إذا قلت بوضوح «اعتمد».', 'I wasn’t sure what you meant. Nothing is approved unless you clearly say “approve”.');
+    setVoiceMsg(m);
+    if (attempt < 1) { await say(m); return confirmByVoice(false, attempt + 1); }
   };
 
   return (
@@ -126,7 +211,7 @@ export function SummaryReview() {
             <Field className="sm:col-span-2" label={t('عنوان المشكلة', 'Problem title')} value={form.title} onChange={(e) => set('title', e.target.value)} error={errs.title} />
             <TextArea className="sm:col-span-2" label={t('وصف المشكلة', 'Problem description')} value={form.description} onChange={(e) => set('description', e.target.value)} error={errs.description} />
             <Select label={t('الخدمة المتأثرة', 'Affected service')} value={form.service} onChange={(e) => set('service', e.target.value as ServiceType)}>
-              {(Object.keys(SERVICES) as ServiceType[]).map((k) => <option key={k} value={k}>{l(SERVICES[k])}</option>)}
+              {CUSTOMER_SERVICES.map((k) => <option key={k} value={k}>{l(SERVICES[k])}</option>)}
             </Select>
             <Select label={t('مقدم الخدمة', 'Service provider')} value={form.providerId ?? ''} onChange={(e) => set('providerId', e.target.value || undefined)}>
               <option value="">{t('لا أعرف / غير محدد', 'Don’t know / not specified')}</option>
@@ -149,15 +234,28 @@ export function SummaryReview() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4">
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" icon={<Pencil className="size-4" aria-hidden />} onClick={() => setEditing((e) => !e)} aria-pressed={editing}>{editing ? t('إنهاء التعديل', 'Finish editing') : t('تعديل', 'Edit')}</Button>
-            <Button variant="ghost" icon={speaking ? <Square className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />} onClick={listen} disabled={!services.voice.synthesisSupported()}>
+            <Button variant="ghost" icon={speaking ? <Square className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />} onClick={() => { if (voiceStep !== 'idle') { voiceAbort.current(); setVoiceStep('idle'); } listen(); }} disabled={!canPlay}>
               {speaking ? t('إيقاف الاستماع', 'Stop listening') : t('استمع إلى الملخص', 'Listen to summary')}
             </Button>
+            {canPlay && canHear && (
+              <Button variant="ghost" icon={voiceStep === 'idle' ? <Mic className="size-4" aria-hidden /> : <Loader2 className="size-4 animate-spin" aria-hidden />}
+                disabled={editing || busy || voiceStep !== 'idle'} onClick={() => void confirmByVoice()}>
+                {voiceStep === 'listening' ? t('أستمع لتأكيدك…', 'Listening…') : voiceStep === 'transcribing' ? t('أحوّل كلامك إلى نص…', 'Transcribing…')
+                  : t('استمع وأكّد بصوتك', 'Listen and confirm by voice')}
+              </Button>
+            )}
             <LinkButton to="/app/assistant" variant="ghost" icon={<MessageCircle className="size-4" aria-hidden />}>{t('العودة إلى المحادثة', 'Back to conversation')}</LinkButton>
           </div>
           <Hint hint={HINTS.approve}><Button size="lg" onClick={approve} loading={busy} disabled={editing} icon={<CheckCircle2 className="size-5" aria-hidden />}>{t('اعتماد الملخص', 'Approve summary')}</Button></Hint>
         </div>
       </section>
-      {!services.voice.synthesisSupported() && <Alert tone="info" className="mt-3">{t('الاستماع للملخص غير مدعوم في هذا المتصفح.', 'Listening to the summary is not supported in this browser.')}</Alert>}
+      {(heard || voiceMsg) && (
+        <div role="status" className="mt-3 rounded-xl bg-canvas px-4 py-3 text-sm">
+          {heard && <p><span className="font-semibold">{t('فهمت منك: ', 'I heard: ')}</span>“{heard}”</p>}
+          {voiceMsg && <p className="mt-1 text-ink">{voiceMsg}</p>}
+        </div>
+      )}
+      {!canPlay && <Alert tone="info" className="mt-3">{t('الاستماع للملخص غير مدعوم في هذا المتصفح.', 'Listening to the summary is not supported in this browser.')}</Alert>}
       {editing && <p className="mt-3 text-sm text-ink-muted">{t('احفظ التعديلات أولًا لتتمكن من الاعتماد.', 'Save your changes first to enable approval.')}</p>}
     </div>
   );

@@ -24,7 +24,7 @@ export function EntitiesPage() {
           <IconCard icon={<LinkNodesIcon />} title={t('منصات الوساطة', 'Mediation platforms')}
             text={t('تستلم الحالات الخاصة بالباقات والفواتير وتتابعها مع مقدم الخدمة دون ضياع للتفاصيل', 'They receive plan and billing cases and follow them up with the provider without losing any details')} />
           <IconCard icon={<InstitutionIcon />} title={t('هيئة الاتصالات والفضاء والتقنية', 'Communications, Space & Technology Commission')}
-            text={t('دور مقترح: متابعة اداء الجهات والتدخل عند التاخير او رفض الاستلام', 'Proposed role: monitoring organizations’ performance and stepping in on delays or refusals to accept')} />
+            text={t('دور مقترح: متابعة اداء الجهات والتدخل عند تجاوز مهلة الاستلام او مهلة الحل', 'Proposed role: monitoring organizations’ performance and stepping in when acceptance or resolution deadlines are missed')} />
         </ul>
         <p className="home-card mt-8 flex items-start gap-3 p-5 text-lg text-brand-navy md:items-center md:p-6">
           <ShieldCheck className="mt-0.5 size-7 shrink-0 text-brand-teal md:mt-0" aria-hidden />

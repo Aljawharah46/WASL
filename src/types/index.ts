@@ -5,11 +5,12 @@ export type Lang = 'ar' | 'en';
 export interface L { ar: string; en: string }
 
 /** operations = WASL operations staff (routing review); regulator = regulatory reviewer (oversight & escalation). */
-export type Role = 'customer' | 'provider' | 'intermediary' | 'operations' | 'regulator';
-export type OrgType = 'provider' | 'intermediary' | 'operations' | 'regulator';
+export type Role = 'customer' | 'provider' | 'intermediary' | 'operations' | 'regulator' | 'government';
+export type OrgType = 'provider' | 'intermediary' | 'operations' | 'regulator' | 'government';
 export type Priority = 'normal' | 'high' | 'critical';
 export type Region = 'riyadh' | 'jeddah' | 'dammam' | 'makkah' | 'madinah' | 'other';
-export type ServiceType = 'home_internet' | 'mobile_network' | 'billing' | 'other';
+/** enterprise = connectivity contracted by a government entity (fiber, backup line, managed internal network). */
+export type ServiceType = 'home_internet' | 'mobile_network' | 'billing' | 'other' | 'enterprise';
 export type Channel = 'text' | 'voice' | 'seed';
 
 export type CaseStatus =
@@ -54,6 +55,8 @@ export interface ChatMessage {
   text: string;
   at: string;
   channel: 'text' | 'voice';
+  /** who produced an assistant message: the shared Gemini engine, the rule-based fallback, or the app itself */
+  source?: 'ai' | 'rules' | 'app';
 }
 
 /** Customer-approved structured summary — the heart of the Case Passport. */
@@ -122,9 +125,9 @@ export interface RoutingRecommendation {
 
 export type ReviewKind =
   | 'unclear'        // responsible organization could not be determined
-  | 'rejection'      // assigned organization rejected the case
+  | 'rejection'      // reassignment request on a new / proposed case (organizations never reject)
   | 'scope_review'   // accepted case, organization asks to review its scope
-  | 'loop'           // repeated rejection / circular routing
+  | 'loop'           // repeated reassignment requests / circular routing
   | 'dispute'        // responsibility dispute after a retained decision
   | 'collaboration'; // collaboration request whose target organization is unclear
 
@@ -143,7 +146,7 @@ export interface RoutingReview {
   status: 'pending' | 'decided';
   openedAt: string;
   openedBy: string;
-  /** organization that rejected / asked for review (if any) */
+  /** organization that asked for reassignment / review (if any) */
   fromOrgId?: string;
   reason: string;
   evidence?: string;
@@ -201,10 +204,52 @@ export interface CaseRecord {
   rating?: { score: number; comment?: string; at: string };
   /** Number of times the customer had to describe the problem (WASL target: 1). */
   descriptions: number;
-  /** Routing reviews (rejections, scope reviews, unclear routing). Missing on legacy records = none. */
+  /** Routing reviews (reassignment requests, unclear routing). Missing on legacy records = none. */
   reviews?: RoutingReview[];
   /** Proposed destination awaiting the receiving organization's acceptance. */
   pendingTransfer?: PendingTransfer;
+  /** Government-entity case (site, contracted service and SLA). Missing on individual customer cases. */
+  gov?: GovCaseMeta;
+}
+
+/* ------------------------------------------------ government entities */
+/** FICTIONAL demo data only — no real ministries, hospitals or contracts. */
+export type GovServiceKind = 'fiber' | 'backup' | 'lan';
+export interface GovService { id: string; kind: GovServiceKind; providerId: string; contractId: string }
+export interface GovSite {
+  id: string;
+  name: L;
+  region: Region;
+  /** position on the simplified site map, in % of its width/height */
+  map: { x: number; y: number };
+  /** approximate staff and devices served by the site */
+  users: number;
+  services: GovService[];
+}
+export interface GovContract { id: string; providerId: string; slaHours: number }
+export interface GovEntity {
+  id: string;
+  name: L;
+  /** entity code used to sign in to the government portal */
+  code: string;
+  kind: L;
+  /** hospitals, emergency and security services are critical services */
+  critical: boolean;
+  sites: GovSite[];
+  contracts: GovContract[];
+}
+export interface GovCaseMeta {
+  entityId: string;
+  siteId: string;
+  serviceId: string;
+  serviceKind: GovServiceKind;
+  contractId: string;
+  slaHours: number;
+  critical: boolean;
+  outage: 'full' | 'partial';
+  backup: 'yes' | 'no' | 'none' | 'unknown';
+  affectedUsers: number;
+  since: string;
 }
 
 export type EventType =
@@ -296,6 +341,8 @@ export interface DemoSettings {
 export interface DraftConversation {
   messages: ChatMessage[];
   engine: import('../services/assistant/engine').EngineState;
+  /** structured complaint shared by text + voice (validated; see shared/complaint.ts). Optional: older drafts lack it. */
+  complaint?: import('../../shared/complaint').AiComplaint;
   summary?: CaseSummary;
   updatedAt: string;
 }
@@ -313,4 +360,8 @@ export interface AppState {
   drafts: Record<string, DraftConversation>;
   settings: DemoSettings;
   idSeq: number;
+  /** government entities (fictional demo data) */
+  gov: GovEntity[];
+  /** next government case number (WSL-G-####) */
+  govSeq: number;
 }

@@ -7,14 +7,13 @@ import { REGIONS } from '../../lib/labels';
 import { services } from '../../services';
 import { cn } from '../../lib/utils';
 
-export function CustomerSettings() {
-  const { t, l, prefs, setPrefs } = usePrefs();
+export function CustomerProfile() {
+  const { t, l } = usePrefs();
   const { user } = useAuth();
   if (!user) return null;
   return (
-    <div className="mx-auto max-w-4xl">
-      <PageHeader title={t('الملف الشخصي والإعدادات', 'Profile & settings')} sub={t('بيانات عرض خيالية. التفضيلات تُحفظ على هذا الجهاز.', 'Fictional demo data. Preferences are saved on this device.')} />
-      <div className="grid gap-6 md:grid-cols-2">
+    <div className="mx-auto max-w-2xl">
+      <PageHeader title={t('الملف الشخصي', 'Profile')} sub={t('بيانات عرض خيالية.', 'Fictional demo data.')} />
         <Card>
           <CardHeader title={t('الملف الشخصي', 'Profile')} icon={<UserRound className="size-5" />} />
           <dl className="grid gap-4 px-5 pb-5">
@@ -30,6 +29,17 @@ export function CustomerSettings() {
             ) : <p className="text-sm text-ink-muted">{t('لا توجد خدمات مسجلة. سيسألك المساعد عن مقدم الخدمة عند الحاجة.', 'No registered services. The assistant will ask for your provider when needed.')}</p>}
           </div>
         </Card>
+    </div>
+  );
+}
+
+export function CustomerSettings() {
+  const { t, prefs, setPrefs } = usePrefs();
+  const { user } = useAuth();
+  if (!user) return null;
+  return (
+    <div className="mx-auto max-w-2xl">
+      <PageHeader title={t('الإعدادات', 'Settings')} sub={t('التفضيلات تُحفظ على هذا الجهاز.', 'Preferences are saved on this device.')} />
         <Card>
           <CardHeader title={t('إمكانية الوصول', 'Accessibility')} icon={<PersonStanding className="size-5" />} sub={t('تُطبَّق فورًا على جميع الصفحات', 'Applied instantly on every page')} />
           <div className="space-y-4 px-5 pb-5">
@@ -68,7 +78,6 @@ export function CustomerSettings() {
             </ul>
           </div>
         </Card>
-      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { CaseStatus, L, Priority, Region, ServiceType, TaskStatus } from '../types';
+import type { CaseStatus, GovServiceKind, L, Priority, Region, ServiceType, TaskStatus } from '../types';
 
 export const REGIONS: Record<Region, L> = {
   riyadh: { ar: 'الرياض', en: 'Riyadh' },
@@ -14,6 +14,16 @@ export const SERVICES: Record<ServiceType, L> = {
   mobile_network: { ar: 'شبكة الجوال', en: 'Mobile network' },
   billing: { ar: 'الفواتير والرسوم', en: 'Billing & charges' },
   other: { ar: 'خدمة أخرى', en: 'Other service' },
+  enterprise: { ar: 'اتصال الجهات الحكومية', en: 'Government connectivity' },
+};
+
+/** Services an individual customer can choose (government connectivity is raised from the government portal). */
+export const CUSTOMER_SERVICES = (Object.keys(SERVICES) as ServiceType[]).filter((k) => k !== 'enterprise');
+
+export const GOV_SERVICES: Record<GovServiceKind, L> = {
+  fiber: { ar: 'ألياف', en: 'Fiber' },
+  backup: { ar: 'خط احتياطي', en: 'Backup line' },
+  lan: { ar: 'شبكة داخلية', en: 'Internal network' },
 };
 
 export const PRIORITIES: Record<Priority, L> = {
@@ -42,3 +52,6 @@ export const SYMPTOMS: Record<string, L> = {
   billing: { ar: 'اعتراض على رسوم', en: 'Charge dispute' },
   other: { ar: 'أخرى', en: 'Other' },
 };
+
+/** "ساعتين" / "3 ساعات" / "12 ساعة" — Arabic hour count with the right noun form. */
+export const arHours = (h: number) => (h === 1 ? 'ساعة واحدة' : h === 2 ? 'ساعتين' : h >= 3 && h <= 10 ? `${h} ساعات` : `${h} ساعة`);

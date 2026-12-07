@@ -11,8 +11,8 @@ export function NotificationsPage() {
   const { user } = useAuth();
   const s = useAppState();
   if (!user) return null;
-  const recipients = user.role === 'customer' ? [user.id] : [user.orgId ?? ''];
-  const base = user.role === 'customer' ? '/app' : user.role === 'regulator' || user.role === 'operations' ? '/regulator' : '/org';
+  const recipients = user.role === 'customer' || user.role === 'government' ? [user.id] : [user.orgId ?? ''];
+  const base = user.role === 'customer' ? '/app' : user.role === 'government' ? '/government' : user.role === 'regulator' || user.role === 'operations' ? '/regulator' : '/org';
   const list = services.notifications.forRecipient(s, recipients);
   const unread = list.filter((n) => !n.read).length;
   const toneDot = { info: 'bg-info', success: 'bg-success', warning: 'bg-high', critical: 'bg-critical' } as const;
