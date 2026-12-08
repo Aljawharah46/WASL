@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useUrlFlag } from '../../demo/useUrlParam';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Check, Copy, Download, Eye, EyeOff, FileText, Fingerprint, Network, Receipt, Share2, ShieldCheck, Smartphone, Timer, Users, Wifi } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
@@ -255,7 +256,8 @@ export function CaseLifecycle({ c, s }: { c: CaseRecord; s: AppState }) {
 /** Who did what on this case, across organizations (customer-visible events only). */
 function CollaborationHistory({ c, s }: { c: CaseRecord; s: AppState }) {
   const { t, l, prefs } = usePrefs();
-  const [all, setAll] = useState(false);
+  const [all, setAllFlag] = useUrlFlag('collab'); // deep-linkable: ?collab=1 shows every collaboration step
+  const setAll = (f: (v: boolean) => boolean) => setAllFlag(f(all));
   const items = s.events
     .filter((e) => e.caseId === c.id && e.customerVisible && (e.actorOrgId || e.type === 'transferred'))
     .sort((a, b) => b.at.localeCompare(a.at));

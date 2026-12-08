@@ -49,14 +49,23 @@ export async function playReply(text: string, o: PlayOptions, opts: { preferClou
     return { ...browserPlay(clean, o), fallbackReason: e instanceof AiError ? e.code : 'provider' };
   }
 
+  const url = URL.createObjectURL(blob);
+  const h = await playAudioUrl(url, o, () => URL.revokeObjectURL(url));
+  return h ?? browserPlay(clean, o); // autoplay blocked or decode error → speak with the browser instead (same text)
+}
+
+/**
+ * Play an ElevenLabs audio file (a fresh synthesis or a pre-recorded demo clip). Resolves null when
+ * the browser refuses to play it, so the caller can fall back.
+ */
+export async function playAudioUrl(url: string, o: PlayOptions, release: () => void = () => {}): Promise<PlayHandle | null> {
   window.speechSynthesis?.cancel();
   stopCloudAudio();
-  const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   audio.playbackRate = o.rate;
   let settle: (v: 'ended' | 'stopped' | 'error') => void = () => {};
   const done = new Promise<'ended' | 'stopped' | 'error'>((r) => { settle = r; });
-  const cleanup = (v: 'ended' | 'stopped' | 'error') => { setCloudAudio(null); URL.revokeObjectURL(url); settle(v); };
+  const cleanup = (v: 'ended' | 'stopped' | 'error') => { setCloudAudio(null); release(); settle(v); };
   audio.onended = () => cleanup('ended');
   audio.onerror = () => cleanup('error');
   setCloudAudio(audio, () => cleanup('stopped'));
@@ -64,9 +73,8 @@ export async function playReply(text: string, o: PlayOptions, opts: { preferClou
     await audio.play();
     o.onPlaying?.();
   } catch {
-    // autoplay blocked or decode error → speak with the browser instead (same text)
     cleanup('error');
-    return browserPlay(clean, o);
+    return null;
   }
   return {
     source: 'elevenlabs', done,

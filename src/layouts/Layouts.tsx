@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   PersonStanding, Bell, ChevronDown, FileText, FlaskConical, Home, Inbox, Languages, LogOut,
-  History, Settings, UserRound, ListChecks, MapPin, FilePlus2, BarChart3, Lock, Building2, Scale,
+  History, Settings, UserRound, ListChecks, MapPin, FilePlus2, BarChart3, Lock, Building2, Scale, Radar,
 } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../app/providers';
 import { useAppState } from '../store/store';
@@ -14,6 +14,7 @@ import { cn, fmtRelative } from '../lib/utils';
 import type { Role } from '../types';
 import { orgName } from '../services/mock/caseOps';
 import { can, type Perm } from '../lib/permissions';
+import { DEMO_ROLES, IS_DEMO, defaultRoleForPath, exitDemo, isDemoRole } from '../demo/demoMode';
 
 export function SkipLink() {
   const { t } = usePrefs();
@@ -66,6 +67,8 @@ export function Toggle({ label, checked, onChange, hint }: { label: string; chec
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user } = useAuth();
   const loc = useLocation();
+  // demo mode: open the fixed demo account for this portal instead of a sign-in page (never in normal mode)
+  if (IS_DEMO && (!user || !roles.includes(user.role))) return <DemoSignIn roles={roles} />;
   if (!user) {
     const to = roles.includes('regulator') || roles.includes('operations') ? '/cst-portal' : roles.includes('customer') ? '/login' : roles.includes('government') ? '/government/login' : '/org/login';
     return <Navigate to={to} replace state={{ from: loc.pathname }} />;
@@ -73,6 +76,19 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
   // the government portal has its own sign-in: another role opening it is sent there, not to its own home
   if (!roles.includes(user.role)) return <Navigate to={roles.includes('government') ? '/government/login' : homeFor(user.role)} replace />;
   return <>{children}</>;
+}
+
+/** Demo mode only: signs in the fixed demo account for the requested portal (role key from the URL, or the portal default). */
+function DemoSignIn({ roles }: { roles: Role[] }) {
+  const { loginAsDemo } = useAuth();
+  const { t } = usePrefs();
+  const loc = useLocation();
+  useEffect(() => {
+    const asked = new URLSearchParams(loc.search).get('role');
+    const key = isDemoRole(asked) && roles.includes(DEMO_ROLES[asked].role) ? asked : defaultRoleForPath(loc.pathname);
+    if (key) loginAsDemo(DEMO_ROLES[key].email).catch(() => { /* demo account missing: stays on this notice */ });
+  }, [loc.pathname, loc.search]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <p role="status" className="p-8 text-center text-sm text-ink-muted">{t('جارٍ فتح حساب العرض التجريبي…', 'Opening the demo account…')}</p>;
 }
 
 /** Route-level permission guard (hiding a link is never treated as authorization). */
@@ -134,8 +150,8 @@ function UserMenu({ dark }: { dark?: boolean }) {
             className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-high hover:bg-high-bg">
             <FlaskConical className="size-4" aria-hidden />{t('تحكم العرض التجريبي', 'Demo control')}
           </button>
-          <button type="button" onClick={() => { logout(); nav('/'); }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-critical hover:bg-critical-bg">
-            <LogOut className="size-4" aria-hidden />{t('تسجيل الخروج', 'Sign out')}
+          <button type="button" onClick={() => { if (IS_DEMO) { exitDemo(); return; } logout(); nav('/'); }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-critical hover:bg-critical-bg">
+            <LogOut className="size-4" aria-hidden />{IS_DEMO ? t('الخروج من العرض التجريبي', 'Exit demo') : t('تسجيل الخروج', 'Sign out')}
           </button>
         </div>
       )}
@@ -292,10 +308,13 @@ export function OrgLayout() {
   const s = useAppState();
   const unread = useUnread(user?.orgId ? [user.orgId] : []);
   const isIntermediary = user?.role === 'intermediary';
-  // two items only — notifications live in the header bell
+  // preventive requests waiting for this provider's next step (always visible: receiving them is not a premium feature)
+  const coordOpen = (s.intelligence?.coordination ?? []).filter((r) => r.providerId === user?.orgId && ['sent', 'acknowledged', 'reviewing'].includes(r.status)).length || undefined;
+  // notifications live in the header bell
   const nav: NavItem[] = [
     { to: '/org', end: true, label: t('الحالات', 'Cases'), icon: <Inbox className="size-4" aria-hidden /> },
     { to: '/org/tasks', label: t('مهام التعاون', 'Collaboration tasks'), icon: <ListChecks className="size-4" aria-hidden /> },
+    { to: '/org/intelligence', label: t('الرصد الاستباقي', 'Proactive monitoring'), icon: <Radar className="size-4" aria-hidden />, badge: coordOpen },
   ];
   return (
     <RequireRole roles={['provider', 'intermediary']}>
@@ -319,6 +338,7 @@ function useRegulatorMeta() {
     '/regulator/ranking': [t('ترتيب أداء مقدمي الخدمة', 'Service provider performance ranking'), t('مقارنة أداء الجهات المرتبطة بمعايير موحدة', 'Comparing linked entities against unified criteria')],
     '/regulator/shared': [t('الحالات المشتركة', 'Shared cases'), t('حالات مقسّمة بين منصة وساطة ومزود خدمة مع حالة كل جزء بالتوازي', 'Cases split between a mediation platform and a provider, each part tracked in parallel')],
     '/regulator/reports': [t('التقارير', 'Reports'), t('تقارير شهرية وربعية جاهزة للتحميل', 'Monthly and quarterly reports ready to download')],
+    '/regulator/intelligence': [t('مؤشرات الرصد الاستباقي', 'Proactive risk indicators'), t('تقييمات محسوبة من بيانات العرض — منفصلة عن الإحصاءات الوطنية الثابتة', 'Assessments calculated from the demo data — separate from the static national statistics')],
   };
   const m = M[p];
   return m ? { title: m[0], sub: m[1], h1: true } : { title: t('لوحة الرقابة والتشغيل', 'Oversight & operations'), sub: '', h1: false };
@@ -400,6 +420,7 @@ export function RegulatorLayout() {
     { to: '/regulator/ranking', label: t('ترتيب أداء مقدمي الخدمة', 'Provider performance ranking'), icon: null },
     { to: '/regulator/shared', label: t('الحالات المشتركة', 'Shared cases'), icon: null },
     { to: '/regulator/reports', label: t('التقارير', 'Reports'), icon: null },
+    { to: '/regulator/intelligence', label: t('مؤشرات الرصد الاستباقي', 'Proactive risk indicators'), icon: null },
   ];
   const tools: NavItem[] = [
     { to: '/regulator/review', label: ops ? t('مراجعة طلبات إعادة الإسناد', 'Reassignment request review') : t('المراجعة والتصعيد', 'Review & escalation'), icon: null, badge: pending },
@@ -421,7 +442,7 @@ export function GovSecurityNote({ className }: { className?: string }) {
   return (
     <p className={cn('flex items-center gap-2 text-sm font-medium text-navy', className)}>
       <Lock className="size-4 shrink-0" aria-hidden />
-      {t('بيانات المؤسسات والجهات مصنفة ومحمية بصلاحيات وصول مقيدة', 'Organization data is classified and protected by restricted access permissions')}
+      {t('بيانات الجهة تظهر لحسابات الجهة فقط — في هذا النموذج الأولي تُطبَّق الصلاحيات داخل المتصفح لأغراض العرض، وليست حماية بمستوى الإنتاج.', 'Organization data is shown only to the organization’s accounts — in this prototype, permissions are enforced in the browser for demonstration, not as production-grade protection.')}
     </p>
   );
 }
@@ -437,6 +458,7 @@ export function GovLayout() {
   const nav: NavItem[] = [
     { to: '/government', end: true, label: t('الرئيسية', 'Home'), icon: <Home className="size-4" aria-hidden /> },
     { to: '/government/sites', label: t('مواقع الجهة', 'Entity sites'), icon: <MapPin className="size-4" aria-hidden /> },
+    { to: '/government/intelligence', label: t('الرصد الاستباقي', 'Proactive monitoring'), icon: <Radar className="size-4" aria-hidden /> },
     { to: '/government/new', label: t('رفع حالة', 'Raise a case'), icon: <FilePlus2 className="size-4" aria-hidden /> },
     { to: '/government/cases', label: t('حالاتي', 'My cases'), icon: <FileText className="size-4" aria-hidden /> },
     { to: '/government/providers', label: t('مقارنة المزودين', 'Provider comparison'), icon: <Scale className="size-4" aria-hidden /> },

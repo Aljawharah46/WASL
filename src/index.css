@@ -468,6 +468,10 @@ html.reduce-motion .site-pin--pulse::before { animation: none; opacity: 0.18; tr
 .leaflet-tooltip.incident-label::before { display: none; }
 .incident-label-icon { background: none; border: 0; }
 .incident-label-icon .incident-label { position: absolute; left: 0; top: 0; transform: translate(-50%, 10px); } /* just below the line */
+/* OpenStreetMap tiles are colourful: soften them so status pins and risk rings stay the strongest signal */
+.basemap-soft { filter: saturate(0.45) brightness(1.03); }
+.site-pin--selected .site-pin__dot { outline: 3px solid var(--color-brand-navy); outline-offset: 2px; }
+.site-pin--selected .site-pin__label { border-color: var(--color-brand-navy); }
 /* narrow maps: name card sits under the marker so neighbouring cards don't collide */
 @media (max-width: 480px) {
   .site-pin__label, .site-pin__label--right, .site-pin__label--left { top: 38px; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 120px; white-space: normal; text-align: center; font-size: 11px; }

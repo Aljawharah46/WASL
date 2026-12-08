@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, PrefsProvider } from './providers';
 import { CustomerLayout, GovLayout, OrgLayout, RegulatorLayout } from '../layouts/Layouts';
 import { DemoControl } from '../components/demo/DemoControl';
+import { DemoSession } from '../demo/DemoSession';
+import { DemoLanding } from '../pages/demo/DemoLanding';
 import { AccessibilityProvider } from '../components/a11y/AccessibilityPanel';
 import { services } from '../services';
 
@@ -12,6 +14,9 @@ import { EntitiesPage, JourneyPage } from '../pages/home/InfoPages';
 import { CustomerLogin, GovLogin, OrgLogin, Register } from '../pages/auth/AuthPages';
 import { GovHome, GovProviders, GovSites, GovReports } from '../pages/gov/GovPages';
 import { GovNewCase } from '../pages/gov/GovNewCase';
+import { GovIntelligence } from '../pages/gov/GovIntelligence';
+import { OrgIntelligence } from '../pages/org/OrgIntelligence';
+import { RegIntelligence } from '../pages/regulator/RegIntelligence';
 import { CstPortal } from '../pages/auth/CstPortal';
 import { CustomerHome } from '../pages/customer/CustomerHome';
 import { AssistantChat } from '../pages/customer/AssistantChat';
@@ -46,12 +51,15 @@ export function App() {
         <BrowserRouter>
           <AccessibilityProvider>
           <DeadlineMonitor />
+          <DemoSession />
           <Routes>
             {/* public site (my.gov.sa-style homepage + info pages) */}
             <Route element={<HomeShell />}>
               <Route index element={<Landing />} />
               <Route path="entities" element={<EntitiesPage />} />
               <Route path="journey" element={<JourneyPage />} />
+              {/* QR-ready entry page for the fictional demo (noindex) */}
+              <Route path="demo" element={<DemoLanding />} />
               {/* sign-in pages share the same public header/footer */}
               <Route path="login" element={<CustomerLogin />} />
               <Route path="register" element={<Register />} />
@@ -82,6 +90,7 @@ export function App() {
               <Route index element={<OrgInbox />} />
               <Route path="cases/:id" element={<OrgCaseDetail />} />
               <Route path="tasks" element={<OrgTasks />} />
+              <Route path="intelligence" element={<OrgIntelligence />} />
               {/* incident monitoring & routing review moved to the oversight portal — old URL is not reachable here */}
               <Route path="incidents" element={<Navigate to="/org" replace />} />
               <Route path="notifications" element={<NotificationsPage />} />
@@ -90,6 +99,7 @@ export function App() {
             <Route path="government" element={<GovLayout />}>
               <Route index element={<GovHome />} />
               <Route path="sites" element={<GovSites />} />
+              <Route path="intelligence" element={<GovIntelligence />} />
               <Route path="new" element={<GovNewCase />} />
               <Route path="cases" element={<CustomerCases view="active" portal="gov" />} />
               <Route path="cases/previous" element={<CustomerCases view="previous" portal="gov" />} />
@@ -106,6 +116,7 @@ export function App() {
               <Route path="ranking" element={<RegRanking />} />
               <Route path="shared" element={<RegShared />} />
               <Route path="reports" element={<RegReports />} />
+              <Route path="intelligence" element={<RegIntelligence />} />
               <Route path="review" element={<RegulatorReview />} />
               <Route path="escalations" element={<Navigate to="/regulator/review" replace />} />
               <Route path="incidents" element={<RegulatorIncidents />} />

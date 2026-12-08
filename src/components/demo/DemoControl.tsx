@@ -16,6 +16,7 @@ import { Button } from '../ui';
 import { cn } from '../../lib/utils';
 import type { Priority } from '../../types';
 import { DEMO_OPEN } from '../../layouts/Layouts';
+import { DEMO_ROLES, IS_DEMO, exitDemo, type DemoRole } from '../../demo/demoMode';
 
 /** Public pages with the floating help (right) and accessibility (left) buttons. */
 const HOME_PATHS = ['/', '/entities', '/journey', '/login', '/register', '/org/login'];
@@ -36,7 +37,8 @@ export function DemoControl() {
     const q = new URLSearchParams(window.location.search).get('demo');
     if (q === 'off') setPrefs({ demoPanel: false });
     if (q === 'on') setPrefs({ demoPanel: true });
-    if (q === '1') { setPrefs({ demoPanel: true }); sessionStorage.setItem(FLOAT_KEY, '1'); setFloatOk(true); }
+    // demo mode (?demo=1) has its own banner with the tools button, so no floating button there
+    if (q === '1') { setPrefs({ demoPanel: true }); if (!IS_DEMO) { sessionStorage.setItem(FLOAT_KEY, '1'); setFloatOk(true); } }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export function DemoControl() {
   if (!prefs.demoPanel) return null;
   if (!open && !floatOk) return null;
 
-  const roles = [
+  const roles = IS_DEMO ? Object.values(DEMO_ROLES).map((r) => ({ email: r.email, label: t(r.ar, r.en) })) : [
     { email: DEMO_ACCOUNTS.customer, label: t('العميل — نورة', 'Customer — Noura') },
     { email: DEMO_ACCOUNTS.provider, label: t('مقدم الخدمة — سحاب', 'Provider — Sahab') },
     { email: DEMO_ACCOUNTS.infrastructure, label: t('مقدم خدمة — ركيزة', 'Provider — Rakeezah') },
@@ -60,6 +62,9 @@ export function DemoControl() {
     { email: DEMO_ACCOUNTS.regulator, label: t('مراجع تنظيمي', 'Regulatory reviewer') },
   ];
   const switchTo = async (email: string) => {
+    // demo mode: the role key in the URL decides the account, so switch by navigating with the new key
+    const key = IS_DEMO ? (Object.keys(DEMO_ROLES) as DemoRole[]).find((k) => DEMO_ROLES[k].email === email) : undefined;
+    if (key) { announce(t(`تم التبديل إلى ${DEMO_ROLES[key].ar}`, `Switched to ${DEMO_ROLES[key].en}`)); nav(`${DEMO_ROLES[key].home}?demo=1&role=${key}`); return; }
     const u = await loginAsDemo(email);
     announce(t(`تم التبديل إلى ${u.name}`, `Switched to ${u.name}`));
     nav(homeFor(u.role));
@@ -89,7 +94,7 @@ export function DemoControl() {
                 </button>
               </li>
             ))}
-            {user && <li><button type="button" className="min-h-10 w-full rounded-xl text-sm text-ink-muted hover:bg-canvas" onClick={() => { logout(); nav('/'); }}>{t('تسجيل الخروج', 'Sign out')}</button></li>}
+            {user && <li><button type="button" className="min-h-10 w-full rounded-xl text-sm text-ink-muted hover:bg-canvas" onClick={() => { if (IS_DEMO) { exitDemo(); return; } logout(); nav('/'); }}>{IS_DEMO ? t('الخروج من العرض التجريبي', 'Exit demo') : t('تسجيل الخروج', 'Sign out')}</button></li>}
           </ul>
 
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-navy"><TimerOff className="size-4" aria-hidden />{t('محاكاة تجاوز المهلة', 'Simulate overdue')}</h3>

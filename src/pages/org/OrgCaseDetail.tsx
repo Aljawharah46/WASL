@@ -13,9 +13,12 @@ import { slaProgress } from '../../services/mock/govOps';
 import { useNow } from '../../hooks/useNow';
 import { fmtDateTime, fmtRelative, fmtRemaining } from '../../lib/utils';
 import type { CaseRecord, CaseTask } from '../../types';
+import { useUrlParam } from '../../demo/useUrlParam';
 
 type ModalKind = null | 'reject' | 'scope' | 'coop' | 'resolve' | 'update';
-type TabId = 'details' | 'history' | 'collab';
+const TAB_IDS = ['details', 'history', 'collab'] as const;
+type TabId = (typeof TAB_IDS)[number];
+const URL_ACTIONS = ['scope', 'coop', 'update'] as const;
 
 export function OrgCaseDetail() {
   const { id } = useParams();
@@ -23,12 +26,16 @@ export function OrgCaseDetail() {
   const { user, actor } = useAuth();
   const s = useAppState();
   const now = useNow(20_000);
-  const [modal, setModal] = useState<ModalKind>(null);
-  const [tab, setTab] = useState<TabId>('details');
+  const [picked, setPicked] = useState<ModalKind>(null);
+  // deep links: ?tab=collab, ?action=scope|coop|update (opens the dialog; the action itself is still validated)
+  const [tab, setTab] = useUrlParam<TabId>('tab', TAB_IDS, 'details');
+  const [urlAction, setUrlAction] = useUrlParam('action', URL_ACTIONS, null);
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [answer, setAnswer] = useState('');
   const c = s.cases.find((x) => x.id === id);
+  const modal: ModalKind = picked ?? (urlAction && c && c.status !== 'resolved' && c.responsibleOrgId === user?.orgId ? urlAction : null);
+  const setModal = (m: ModalKind) => { setPicked(m); if (!m && urlAction) setUrlAction(null); };
 
   // authorization: organizations only see cases they are (or were) involved in, or are proposed to receive
   if (!c || !user || !actor || !orgCanSee(c, user.orgId)) {

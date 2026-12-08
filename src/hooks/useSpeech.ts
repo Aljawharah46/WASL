@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { usePrefs } from '../app/providers';
 import { services } from '../services';
-import { playReply, type PlayHandle } from '../services/ai/speech';
+import { playReply, type PlayHandle, type PlayOptions } from '../services/ai/speech';
+import { playClip } from '../demo/recordedVoice';
 
 /**
  * Speech settings shared by every page: Saudi Arabic (ar-SA) for recognition and
@@ -21,5 +22,10 @@ export function useSpeech() {
     playReply(text, { lang: prefs.lang, browserLang: lang, rate: prefs.speechRate, pitch: prefs.speechPitch, voiceURI: voiceURI || undefined, onPlaying: opts.onPlaying },
       { preferCloud: opts.preferCloud }),
   [lang, prefs.lang, prefs.speechRate, prefs.speechPitch, voiceURI]);
-  return { lang, voiceURI, speak, play };
+  /** Demo recording only: the pre-recorded ElevenLabs clip for this line, or null when there is none. */
+  const clip = useCallback((text: string): Promise<PlayHandle | null> => {
+    const o: PlayOptions = { lang: prefs.lang, browserLang: lang, rate: prefs.speechRate, pitch: prefs.speechPitch };
+    return playClip(text, o);
+  }, [lang, prefs.lang, prefs.speechRate, prefs.speechPitch]);
+  return { lang, voiceURI, speak, play, clip };
 }

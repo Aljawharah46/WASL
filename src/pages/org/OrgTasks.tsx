@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useUrlParam } from '../../demo/useUrlParam';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ListChecks } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
@@ -10,7 +10,8 @@ import { fmtDateTime, fmtRemaining } from '../../lib/utils';
 import { useNow } from '../../hooks/useNow';
 import type { CaseRecord, CaseTask } from '../../types';
 
-type TabId = 'incoming' | 'outgoing' | 'done';
+const TAB_IDS = ['incoming', 'outgoing', 'done'] as const;
+type TabId = (typeof TAB_IDS)[number];
 
 /** Collaboration tasks between organizations. Collaboration never transfers case ownership. */
 export function OrgTasks() {
@@ -19,7 +20,7 @@ export function OrgTasks() {
   const s = useAppState();
   const now = useNow(30_000);
   const me = user?.orgId;
-  const [tab, setTab] = useState<TabId>('incoming');
+  const [tab, setTab] = useUrlParam<TabId>('tab', TAB_IDS, 'incoming'); // deep-linkable: ?tab=outgoing
   const rows = s.cases.flatMap((c) => c.tasks.map((tk) => ({ c, tk })));
   // incoming: asked of my organization (incl. legacy internal tasks still open for us)
   const incoming = rows.filter(({ tk }) => tk.orgId === me && tk.status !== 'done' && (tk.kind === 'internal' || tk.createdByOrgId !== me));

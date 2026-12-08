@@ -9,7 +9,10 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.server.json && vite build",
     "preview": "vite preview",
-    "test:ai": "node scripts/test-ai.mjs"
+    "test:ai": "node scripts/test-ai.mjs",
+    "test:intelligence": "node scripts/test-intelligence.mjs",
+    "test:demo": "node scripts/test-demo.mjs",
+    "check:weather": "node scripts/check-weather-live.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.3.0",

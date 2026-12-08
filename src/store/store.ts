@@ -7,6 +7,11 @@ import { useSyncExternalStore } from 'react';
 import type { AppState } from '../types';
 import { localStorageAdapter } from '../services/mock/localStorageAdapter';
 import { buildSeed, migrateState, SEED_VERSION, syncGovSites } from '../data/seed';
+import { IS_DEMO, rebaseTimestamps } from '../demo/demoMode';
+import { buildDemoSeed } from '../demo/demoSeed';
+
+/** Demo mode: its own deterministic scenario in its own (session) namespace. */
+const seed = (): AppState => (IS_DEMO ? buildDemoSeed() : buildSeed());
 
 const adapter = localStorageAdapter;
 let state: AppState = init();
@@ -14,6 +19,14 @@ const listeners = new Set<() => void>();
 
 function init(): AppState {
   const loaded = adapter.load();
+  if (IS_DEMO) {
+    // created once per demo session; on every later page load the scenario is moved to the present
+    // (all timestamps shifted together), so forecasts never age out while recording
+    if (loaded && loaded.version === SEED_VERSION) { if (rebaseTimestamps(loaded)) adapter.save(loaded); return loaded; }
+    const fresh = seed();
+    adapter.save(fresh);
+    return fresh;
+  }
   if (loaded && loaded.version === SEED_VERSION) { if (syncGovSites(loaded)) adapter.save(loaded); return loaded; }
   // older stored demo data is upgraded in place — never silently discarded
   const migrated = loaded ? migrateState(loaded) : null;
@@ -39,7 +52,7 @@ export const store = {
     emit();
   },
   reset() {
-    state = buildSeed();
+    state = seed();
     adapter.save(state);
     emit();
   },

@@ -153,7 +153,7 @@ function seedGov(s: AppState) {
   raise('WSL-G-3049', 'site-clinics', 'svc-cl-fiber', 'full', 'no', 480, 'منذ ساعتين', 'انقطاع كامل في العيادات الخارجية بجدة.', 2.2);
 }
 
-const sm = (p: Partial<CaseSummary> & { title: string; service: ServiceType; region: Region }): CaseSummary => ({
+export const sm = (p: Partial<CaseSummary> & { title: string; service: ServiceType; region: Region }): CaseSummary => ({
   description: p.title, providerId: undefined, startTime: 'لم يحدده العميل', frequency: 'لم يحدده العميل', impact: '—',
   previousContact: 'لم يسبق التواصل مع مقدم الخدمة', additional: 'لا توجد', ...p,
 });

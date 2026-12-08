@@ -1,0 +1,19 @@
+{
+  "note": "Lines of the scripted demo (?demo=1&script=1): the assistant replies and the spoken summary on the review page, captured from the app's local rule engine. scripts/generate-demo-audio.mjs voices each line ONCE with the configured ElevenLabs voice.",
+  "ar": [
+    "ياهلا فيك نورة، معك مساعد وصل. وش المشكلة اللي تواجهك اليوم؟ تكلّم براحتك بدون أي مصطلحات تقنية.",
+    "تمام، بدأت المشكلة من 4 أيام، وتزيد غالبًا في المساء. النت ينقطع كليًا، ولا يصير بطيء؟",
+    "ذكرت إنك تواصلت مع الشركة قبل، متى كان هذا؟ وعندك رقم البلاغ؟",
+    "تمام، رقم البلاغ السابق 771045، وتواصلت مع الشركة منذ يومين. عندك خدمة مسجّلة مع سحاب للاتصالات. المشكلة في هذي الخدمة؟",
+    "شكرًا لك، وصلتني كل المعلومات اللازمة. جهّزت لك ملخصًا لتراجعه وتعتمده. لن تُنشأ أي حالة قبل اعتمادك.",
+    "المشكلة: مشكلة في الإنترنت المنزلي. الخدمة: الإنترنت المنزلي. مقدم الخدمة: سحاب للاتصالات. بداية المشكلة: منذ 4 أيام. التكرار: غالبًا في المساء. الأثر: لم يحدده العميل. التواصل السابق: تواصل مع مقدم الخدمة (منذ يومين) دون حل. رقم البلاغ السابق: 7 7 1 0 4 5."
+  ],
+  "en": [
+    "Hello نورة, I’m the WASL assistant. What problem are you facing today? Describe it in your own words — no technical terms needed.",
+    "Understood: it started 4 days ago, mostly in the evening. Does the internet cut out completely, or does it become slow?",
+    "You mentioned contacting the company before — when was that, and do you have the ticket number?",
+    "Understood: previous ticket 771045, you contacted them Two days ago. You have a registered service with Sahab Telecom. Is the problem related to this service?",
+    "Thank you, I have all the information I need. I’ve prepared a summary for you to review and approve. No case is created until you approve it.",
+    "Problem: Home internet problem. Service: Home internet. Provider: Sahab Telecom. Started: 4 days ago. Frequency: Mostly in the evening. Impact: Not specified by customer. Previous contact: Contacted the provider (Two days ago) without resolution. Previous reference: 7 7 1 0 4 5."
+  ]
+}

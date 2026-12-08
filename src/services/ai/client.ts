@@ -3,6 +3,7 @@
  * calls same-origin /api/* routes. Failures become typed AiErrors so callers can fall back.
  */
 import type { AssistantTurnRequest, AssistantTurnResponse, Lang } from '../../../shared/complaint';
+import { IS_DEMO } from '../../demo/demoMode';
 
 export type AiErrorCode =
   | 'unreachable' | 'bad_request' | 'too_large' | 'forbidden' | 'rate_limited' | 'not_configured'
@@ -20,7 +21,14 @@ let statusPromise: Promise<AiStatus> | null = null;
 const disabled = new Set<'ai' | 'stt' | 'tts'>();
 const listeners = new Set<() => void>();
 
+/**
+ * Demo recording mode (?demo=1&script=1): the scripted conversation never calls Gemini or ElevenLabs —
+ * it uses the local rule engine and the browser voice, and the page says so.
+ */
+export const scriptedDemo = () => IS_DEMO && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('script') === '1';
+
 export function aiStatus(): Promise<AiStatus> {
+  if (scriptedDemo()) return Promise.resolve(OFF);
   if (!statusPromise) {
     statusPromise = fetch('/api/status', { headers: { accept: 'application/json' } })
       .then(async (r) => {

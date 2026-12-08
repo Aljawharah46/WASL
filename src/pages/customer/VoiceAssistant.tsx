@@ -10,7 +10,8 @@ import { Alert, Badge, Button, Card } from '../../components/ui';
 import { Symbol } from '../../components/brand/Logo';
 import { services } from '../../services';
 import { VoiceError } from '../../services/mock/voiceService';
-import { AiError, transcribe, type AiErrorCode } from '../../services/ai/client';
+import { AiError, scriptedDemo, transcribe, type AiErrorCode } from '../../services/ai/client';
+import { ScriptedConversation } from '../../demo/ScriptedConversation';
 import { cloudRecordingSupported, recordUtterance, type PlayHandle } from '../../services/ai/speech';
 import { LIMITS } from '../../../shared/complaint';
 import { StageBar } from './AssistantChat';
@@ -314,7 +315,9 @@ export function VoiceAssistant() {
   const answers = msgs.filter((m) => m.from === 'customer').length;
   const t0 = msgs[0] ? new Date(msgs[0].at).getTime() : startedAt;
   const sttName = cloudRec && !sttFallback ? 'ElevenLabs Speech-to-Text' : t('خدمة الكلام في المتصفح', 'the browser speech service');
-  const ttsName = status?.tts && !ttsFallback ? 'ElevenLabs Text-to-Speech' : t('صوت المتصفح', 'the browser voice');
+  const ttsName = scriptedDemo()
+    ? t('ElevenLabs (مقاطع مسجّلة مسبقًا للمحادثة المُعدّة)', 'ElevenLabs (pre-recorded clips for the scripted conversation)')
+    : status?.tts && !ttsFallback ? 'ElevenLabs Text-to-Speech' : t('صوت المتصفح', 'the browser voice');
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -330,6 +333,7 @@ export function VoiceAssistant() {
       </div>
 
       <AiNotice status={status} voice className="mb-4" />
+      {scriptedDemo() && <ScriptedConversation channel="voice" />}
       {!canListen && (
         <Alert tone="warning" className="mb-4" title={t('التعرّف على الكلام غير مدعوم في هذا المتصفح', 'Speech recognition not supported in this browser')}>
           {t('لن نتظاهر بالتسجيل. يمكنك الكتابة بالأسفل', 'We won’t pretend to record. You can type below')}{ttsSupported || status?.tts ? t('، وسيقرأ المساعد الردود بصوت مسموع.', ' and the assistant will read replies aloud.') : '.'}

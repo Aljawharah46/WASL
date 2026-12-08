@@ -12,6 +12,8 @@ import { Symbol } from '../../components/brand/Logo';
 import { services } from '../../services';
 import { cn, fmtDateTime } from '../../lib/utils';
 import assistantGif from '../../assets/brand/wasl-assistant.gif';
+import { scriptedDemo } from '../../services/ai/client';
+import { ScriptedConversation } from '../../demo/ScriptedConversation';
 
 /** Length of one loop of wasl-assistant.gif (54 frames × 100 ms). */
 const GIF_LOOP_MS = 5400;
@@ -134,6 +136,7 @@ export function AssistantChat() {
       </div>
 
       <AiNotice status={status} className="mb-3" />
+      {scriptedDemo() && <ScriptedConversation channel="text" />}
       <section className="card overflow-hidden" aria-label={t('المحادثة مع مساعد وصل', 'Conversation with WASL Assistant')}>
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div className="flex items-center gap-2.5">

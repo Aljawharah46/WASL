@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useUrlFlag } from '../../demo/useUrlParam';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlarmClock, ArrowRight, ChevronLeft, FilePlus2, FileText, MessageSquarePlus, MessageSquareText, Search, Star } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
@@ -162,7 +163,8 @@ export function CustomerCases({ view, portal = 'customer' }: { view?: 'active' |
 function CaseDetails({ c, s, page, isNew }: { c: CaseRecord; s: AppState; page?: boolean; isNew?: boolean }) {
   const { t, l } = usePrefs();
   const { user } = useAuth();
-  const [more, setMore] = useState(false);
+  const [more, setMoreFlag] = useUrlFlag('history'); // deep-linkable: ?history=1 shows the full update history
+  const setMore = (f: (m: boolean) => boolean) => setMoreFlag(f(more));
   const events = useMemo(() => s.events.filter((e) => e.caseId === c.id && e.customerVisible), [s.events, c.id]);
   const unread = s.notifications.some((n) => n.caseId === c.id && n.recipient === user?.id && !n.read);
   useEffect(() => { if (user && unread) services.cases.markRead([user.id], c.id); }, [unread, user, c.id]);
@@ -186,7 +188,7 @@ function CaseDetails({ c, s, page, isNew }: { c: CaseRecord; s: AppState; page?:
         </div>
       )}
 
-      <details className="group rounded-xl border border-line">
+      <details id="case-summary" className="group rounded-xl border border-line">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 font-bold text-navy [&::-webkit-details-marker]:hidden">
           {t('ملخص الحالة', 'Case summary')}
           <ChevronLeft className="size-5 transition-transform group-open:-rotate-90 ltr:rotate-180 ltr:group-open:rotate-90" aria-hidden />

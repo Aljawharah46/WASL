@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useUrlParam } from '../../demo/useUrlParam';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, FileWarning, Lock, Scale, ShieldAlert, Sparkles } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
@@ -12,7 +13,8 @@ import { orgName, REVIEW_KIND } from '../../services/mock/caseOps';
 import { fmtDateTime } from '../../lib/utils';
 import type { CaseRecord, EventType, ReviewDecision, RoutingReview } from '../../types';
 
-type TabId = 'routing' | 'escalation' | 'reviewed';
+const TAB_IDS = ['routing', 'escalation', 'reviewed'] as const;
+type TabId = (typeof TAB_IDS)[number];
 type Sel = { kind: 'routing'; c: CaseRecord; r: RoutingReview } | { kind: 'escalation'; c: CaseRecord };
 const ROUTING_EVENTS: EventType[] = ['routed', 'rejected', 'scope_review_requested', 'routing_review_opened', 'routing_decision', 'reassignment_proposed', 'reassignment_declined', 'info_requested', 'info_provided', 'transferred', 'accepted', 'cooperation_requested'];
 
@@ -25,7 +27,7 @@ export function RegulatorReview() {
   const { user } = useAuth();
   const s = useAppState();
   const ops = can(user, 'routing.review');
-  const [tab, setTab] = useState<TabId>(ops ? 'routing' : 'escalation');
+  const [tab, setTab] = useUrlParam<TabId>('tab', TAB_IDS, ops ? 'routing' : 'escalation'); // deep-linkable: ?tab=reviewed
   const [sel, setSel] = useState<Sel | null>(null);
 
   const routing = useMemo(() => s.cases.filter((c) => c.status !== 'resolved').flatMap((c) => (c.reviews ?? []).filter((r) => r.status === 'pending').map((r) => ({ c, r })))
@@ -35,6 +37,17 @@ export function RegulatorReview() {
     ...s.cases.flatMap((c) => (c.reviews ?? []).flatMap((r) => r.decisions.filter((d) => d.outcome !== 'info').map((d) => ({ at: d.at, c, label: REVIEW_KIND[r.kind], by: d.by, note: d.justification, orgId: d.orgId, outcome: d.outcome as ReviewDecision['outcome'] | 'escalation' })))),
     ...s.cases.filter((c) => c.escalationReviewed).map((c) => ({ at: c.escalationReviewed!.at, c, label: { ar: 'مراجعة تصعيد', en: 'Escalation review' }, by: c.escalationReviewed!.by, note: c.escalationReviewed!.note, orgId: undefined, outcome: 'escalation' as const })),
   ].sort((a, b) => b.at.localeCompare(a.at)), [s.cases]);
+
+  // deep link ?open=<case id>: opens that pending review (only items listed on this page can be opened)
+  const [openId, setOpenId] = useUrlParam('open', [...routing.map((x) => x.c.id), ...escalation.map((c) => c.id)], null);
+  const [handled, setHandled] = useState<string | null>(null);
+  if (!sel && openId && handled !== openId) {
+    setHandled(openId);
+    const rt = ops ? routing.find((x) => x.c.id === openId) : undefined;
+    const es = escalation.find((c) => c.id === openId);
+    const pick: Sel | null = rt ? { kind: 'routing', c: rt.c, r: rt.r } : es ? { kind: 'escalation', c: es } : null;
+    if (pick) setSel(pick);
+  }
 
   // keep the open item in sync with the store
   const live = sel && s.cases.find((c) => c.id === sel.c.id);
@@ -117,7 +130,7 @@ export function RegulatorReview() {
           ))}
         </div>
       </Card>
-      {liveSel && <ReviewDialog sel={liveSel} onClose={() => setSel(null)} />}
+      {liveSel && <ReviewDialog sel={liveSel} onClose={() => { setSel(null); if (openId) setOpenId(null); }} />}
     </div>
   );
 }

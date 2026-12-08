@@ -8,6 +8,7 @@ import {
   type IssueId, type MapPeriod, type OversightAlert, type RegAction,
 } from '../../data/regulator';
 import type { L } from '../../types';
+import { appKey, appStorage } from '../../demo/demoMode';
 
 /** 2026-12-07 → 07/12/2026 */
 export const dmy = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
@@ -79,16 +80,16 @@ export function AlertRows({ alerts, onAct, acted }: { alerts: OversightAlert[]; 
 }
 
 /* ------------------------------------------------------------------ actions taken (stored locally, prototype only) */
-const ACTIONS_KEY = 'wasl.regulator.actions';
+const ACTIONS_KEY = appKey('wasl.regulator.actions');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function readStored(): RegAction[] {
-  try { const v = JSON.parse(localStorage.getItem(ACTIONS_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  try { const v = JSON.parse(appStorage?.getItem(ACTIONS_KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 export function useRegActions() {
   const [stored, setStored] = useState<RegAction[]>(readStored);
   const add = useCallback((a: Omit<RegAction, 'id' | 'date'>) => {
     const next = [{ ...a, id: `ACT-${Date.now().toString(36)}`, date: localDate() }, ...readStored()];
-    try { localStorage.setItem(ACTIONS_KEY, JSON.stringify(next)); } catch { /* storage full or blocked: keep in memory */ }
+    try { appStorage?.setItem(ACTIONS_KEY, JSON.stringify(next)); } catch { /* storage full or blocked: keep in memory */ }
     setStored(next);
   }, []);
   const all = useMemo(() => [...stored, ...SEED_ACTIONS].sort((a, b) => b.date.localeCompare(a.date)), [stored]);

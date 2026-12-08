@@ -365,4 +365,53 @@ export interface AppState {
   gov: GovEntity[];
   /** next government case number (WSL-G-####) */
   govSeq: number;
+  /** WASL Intelligence demo state (optional: missing on older stored data = defaults) */
+  intelligence?: IntelligenceState;
+}
+
+/* ------------------------------------------------ WASL Intelligence (demo) */
+/** Organization plan record. Activation in the prototype is SIMULATED — no payment, billing or pricing. */
+export interface PlanRecord {
+  orgId: string;
+  plan: 'core' | 'intelligence';
+  until?: string;
+  note?: string;
+  /** set when changed from the demo subscription screen */
+  changedAt?: string;
+  changedBy?: string;
+  simulated?: true;
+}
+
+export type CoordinationStatus = 'sent' | 'acknowledged' | 'reviewing' | 'action_reported' | 'closed';
+export type CoordinationAsk = 'verify_route' | 'standby_team' | 'test_backup' | 'check_cabinets' | 'other';
+
+/**
+ * Preventive verification request: an institution asks a contracted provider to check something
+ * BEFORE a forecast risk window. It is NOT a complaint or case: no outage is recorded, no SLA clock
+ * starts, and nothing is done automatically — the provider reports what it did, in its own words.
+ */
+export interface CoordinationRequest {
+  id: string;
+  entityId: string;
+  siteId: string;
+  serviceIds: string[];
+  providerId: string;
+  /** snapshot of the forecast the request is based on (forecasts are recomputed and may change later) */
+  risk: { id: string; kind: string; level: string; title: L; window: { from: string; to: string }; factors: L[]; weatherSource?: string };
+  asks: CoordinationAsk[];
+  note: string;
+  createdAt: string;
+  createdBy: { userId: string; name: string };
+  status: CoordinationStatus;
+  history: { at: string; status: CoordinationStatus; by: string; orgId: string; note?: string }[];
+  report?: { at: string; by: string; outcome: 'action_taken' | 'no_action_needed'; text: string };
+}
+
+export interface IntelligenceState {
+  /** organization plans (missing = the demo defaults in services/intelligence/entitlements.ts) */
+  plans?: PlanRecord[];
+  coordination: CoordinationRequest[];
+  coordSeq: number;
+  /** shared severe-weather SIMULATION switch for the demo (anchor = scenario start), null = live weather */
+  weatherSimulation?: { anchor: string; by: string } | null;
 }

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Eye, FileText, Keyboard, Loader2, MessageCircle, Mic, Pencil, Square, Volume2 } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAiStatus, useAssistantSession } from '../../hooks/useAssistantSession';
-import { AiError, transcribe } from '../../services/ai/client';
+import { AiError, scriptedDemo, transcribe } from '../../services/ai/client';
+import { ScriptedSummaryLoader } from '../../demo/ScriptedConversation';
 import { cloudRecordingSupported, recordUtterance, type PlayHandle } from '../../services/ai/speech';
 import { classifyApproval } from '../../services/ai/approval';
 import { WaslError } from '../../services/mock/caseOps';
@@ -22,7 +23,7 @@ export function SummaryReview() {
   const s = useAppState();
   const { draft } = useAssistantSession();
   const nav = useNavigate();
-  const { play, lang } = useSpeech();
+  const { play, clip, lang } = useSpeech();
   const status = useAiStatus();
   const playing = useRef<PlayHandle | null>(null);
   const approving = useRef(false); // duplicate-submission guard (button, Enter and voice share it)
@@ -33,6 +34,8 @@ export function SummaryReview() {
   const [form, setForm] = useState<CaseSummary | null>(draft?.summary ?? null);
   const [editing, setEditing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  /** scripted demo only: a line had no pre-recorded ElevenLabs clip and was read by the browser voice */
+  const [browserFallback, setBrowserFallback] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const providers = s.orgs.filter((o) => o.type === 'provider' && o.id !== 'nitaq' && o.handles.some((h) => h !== 'enterprise'));
@@ -43,6 +46,7 @@ export function SummaryReview() {
   if (!form || !user) {
     return (
       <Card className="mx-auto max-w-xl">
+        {scriptedDemo() && <ScriptedSummaryLoader />}
         <EmptyState icon={<FileText className="size-6" />} title={t('لا يوجد ملخص للمراجعة بعد', 'No summary to review yet')}>
           <p>{t('ابدأ محادثة مع مساعد وصل، وسيُعدّ لك ملخصًا لتراجعه.', 'Start a conversation with the WASL Assistant and it will prepare a summary for you.')}</p>
           <LinkButton to="/app/assistant" className="mt-4">{t('بدء المحادثة', 'Start conversation')}</LinkButton>
@@ -69,7 +73,9 @@ export function SummaryReview() {
   const say = async (text: string) => {
     stopAudio();
     setSpeaking(true);
-    const h = await play(text);
+    // scripted demo: the pre-recorded ElevenLabs clip (no API call); otherwise the normal voice chain
+    let h = scriptedDemo() ? await clip(text) : null;
+    if (!h) { if (scriptedDemo()) setBrowserFallback(true); h = await play(text); }
     playing.current = h;
     const r = await h.done;
     if (playing.current === h) playing.current = null;
@@ -249,6 +255,11 @@ export function SummaryReview() {
           <Hint hint={HINTS.approve}><Button size="lg" onClick={approve} loading={busy} disabled={editing} icon={<CheckCircle2 className="size-5" aria-hidden />}>{t('اعتماد الملخص', 'Approve summary')}</Button></Hint>
         </div>
       </section>
+      {browserFallback && (
+        <p role="status" className="mt-3 text-sm font-semibold text-high">
+          {t('بديل: قُرئ هذا النص بصوت المتصفح لعدم توفر مقطع ElevenLabs مسجّل له.', 'Fallback: this was read by the browser voice because no recorded ElevenLabs clip exists for it.')}
+        </p>
+      )}
       {(heard || voiceMsg) && (
         <div role="status" className="mt-3 rounded-xl bg-canvas px-4 py-3 text-sm">
           {heard && <p><span className="font-semibold">{t('فهمت منك: ', 'I heard: ')}</span>“{heard}”</p>}

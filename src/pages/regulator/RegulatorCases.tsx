@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useUrlParam } from '../../demo/useUrlParam';
 import { Link, useParams } from 'react-router-dom';
 import { FileText, Lock, ShieldAlert } from 'lucide-react';
 import { usePrefs } from '../../app/providers';
@@ -65,7 +66,7 @@ export function RegulatorCaseDetail() {
   const { id } = useParams();
   const { t, l, prefs } = usePrefs();
   const s = useAppState();
-  const [tab, setTab] = useState<'details' | 'history' | 'collab'>('details');
+  const [tab, setTab] = useUrlParam('tab', ['details', 'history', 'collab'] as const, 'details'); // deep-linkable: ?tab=history
   const c = s.cases.find((x) => x.id === id);
   if (!c) return <Card><EmptyState icon={<FileText className="size-6" />} title={t('الحالة غير موجودة', 'Case not found')} /></Card>;
   const reviews = c.reviews ?? [];

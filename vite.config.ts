@@ -13,6 +13,7 @@ const API_ROUTES: Record<string, string> = {
   '/api/speech-to-text': '/api/speech-to-text.ts',
   '/api/text-to-speech': '/api/text-to-speech.ts',
   '/api/status': '/api/status.ts',
+  '/api/weather': '/api/weather.ts',
 };
 
 function devApi(mode: string): Plugin {

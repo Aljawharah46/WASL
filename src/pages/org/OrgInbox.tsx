@@ -11,8 +11,10 @@ import { useNow } from '../../hooks/useNow';
 import { cn } from '../../lib/utils';
 import { orgName } from '../../services/mock/caseOps';
 import type { CaseRecord, Priority, Region, ServiceType } from '../../types';
+import { useUrlFlag, useUrlParam } from '../../demo/useUrlParam';
 
-type TabId = 'all' | 'new' | 'progress' | 'overdue' | 'closed';
+const TAB_IDS = ['all', 'new', 'progress', 'overdue', 'closed'] as const;
+type TabId = (typeof TAB_IDS)[number];
 const PRANK: Record<Priority, number> = { critical: 0, high: 1, normal: 2 };
 
 /** Case groups for one organization. Overdue overlaps other active groups; routing-review cases stay in “All” and “In progress”. */
@@ -37,12 +39,12 @@ export function OrgInbox() {
   const now = useNow(30_000);
   const nav = useNavigate();
   const orgId = user?.orgId;
-  const [tab, setTab] = useState<TabId>('all');
+  const [tab, setTab] = useUrlParam<TabId>('tab', TAB_IDS, 'all'); // deep-linkable: ?tab=new
   const [q, setQ] = useState('');
   const [fp, setFp] = useState<'' | Priority>('');
   const [fsv, setFsv] = useState<'' | ServiceType>('');
   const [fr, setFr] = useState<'' | Region>('');
-  const [onlyReview, setOnlyReview] = useState(false);
+  const [onlyReview, setOnlyReview] = useUrlFlag('review'); // deep-linkable: ?review=1
   const [adv, setAdv] = useState(false);
 
   const visible = useMemo(() => visibleCasesForOrg(s, orgId), [s, orgId]);

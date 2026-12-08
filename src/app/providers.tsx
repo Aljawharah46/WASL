@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { L, Lang, User } from '../types';
 import { useAppState } from '../store/store';
 import { services, type Actor } from '../services';
+import { SESSION_KEY } from '../services/mock/services';
+import { IS_DEMO, appKey, appStorage } from '../demo/demoMode';
 
 /* ------------------------------------------------------------ preferences */
 export type TextScale = 100 | 110 | 125 | 150 | 175;
@@ -47,12 +49,12 @@ export interface Prefs extends A11yPrefs {
   voiceEn: string;
   demoPanel: boolean; // judging controls visibility (hidden during presentation)
 }
-const PREFS_KEY = 'wasl.prototype.prefs';
+const PREFS_KEY = appKey('wasl.prototype.prefs');
 const defaults = (): Prefs => ({ ...a11yDefaults(), lang: 'ar', speechRate: 1, speechPitch: 1, voiceAr: '', voiceEn: '', demoPanel: true });
 
 function loadPrefs(): Prefs {
   try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Record<string, unknown>;
+    const raw = JSON.parse(appStorage?.getItem(PREFS_KEY) ?? '{}') as Record<string, unknown>;
     // migrate settings saved by earlier versions (textSize / highContrast)
     if (typeof raw.textSize === 'string' && raw.textScale === undefined) raw.textScale = ({ lg: 110, xl: 125 } as Record<string, number>)[raw.textSize] ?? 100;
     if (raw.highContrast === true && raw.contrast === undefined) raw.contrast = 'light';
@@ -121,7 +123,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     h.lang = prefs.lang;
     h.dir = prefs.lang === 'ar' ? 'rtl' : 'ltr';
     applyA11y(h, prefs);
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
+    try { appStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   }, [prefs]);
 
   // Ctrl+Shift+D toggles the judging demo controls
@@ -178,7 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const state = useAppState();
   const [uid, setUid] = useState<string | null>(() => services.auth.currentUserId());
   useEffect(() => {
-    const h = (e: StorageEvent) => { if (e.key === 'wasl.prototype.session') setUid(e.newValue); };
+    const h = (e: StorageEvent) => { if (!IS_DEMO && e.key === SESSION_KEY && e.storageArea === appStorage) setUid(e.newValue); /* a demo tab never follows other windows */ };
     window.addEventListener('storage', h);
     return () => window.removeEventListener('storage', h);
   }, []);

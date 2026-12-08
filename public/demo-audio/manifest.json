@@ -1,0 +1,18 @@
+{
+  "clips": {
+    "ar:ياهلا فيك نورة، معك مساعد وصل. وش المشكلة اللي تواجهك اليوم؟ تكلّم براحتك بدون أي مصطلحات تقنية.": "109544e4aa6923c5.mp3",
+    "ar:تمام، بدأت المشكلة من 4 أيام، وتزيد غالبًا في المساء. النت ينقطع كليًا، ولا يصير بطيء؟": "101aeb815d9ed41f.mp3",
+    "ar:ذكرت إنك تواصلت مع الشركة قبل، متى كان هذا؟ وعندك رقم البلاغ؟": "731164eb3280cda7.mp3",
+    "ar:تمام، رقم البلاغ السابق 771045، وتواصلت مع الشركة منذ يومين. عندك خدمة مسجّلة مع سحاب للاتصالات. المشكلة في هذي الخدمة؟": "439a314e5e239cf0.mp3",
+    "ar:شكرًا لك، وصلتني كل المعلومات اللازمة. جهّزت لك ملخصًا لتراجعه وتعتمده. لن تُنشأ أي حالة قبل اعتمادك.": "ef30834346d39e80.mp3",
+    "en:Hello نورة, I’m the WASL assistant. What problem are you facing today? Describe it in your own words — no technical terms needed.": "9a440ee9a33d9ef7.mp3",
+    "en:Understood: it started 4 days ago, mostly in the evening. Does the internet cut out completely, or does it become slow?": "8a2ab8a01a737949.mp3",
+    "en:You mentioned contacting the company before — when was that, and do you have the ticket number?": "428b3f95a342e786.mp3",
+    "en:Understood: previous ticket 771045, you contacted them Two days ago. You have a registered service with Sahab Telecom. Is the problem related to this service?": "f352207859524069.mp3",
+    "en:Thank you, I have all the information I need. I’ve prepared a summary for you to review and approve. No case is created until you approve it.": "ebc24e3b1cf06c40.mp3",
+    "ar:المشكلة: مشكلة في الإنترنت المنزلي. الخدمة: الإنترنت المنزلي. مقدم الخدمة: سحاب للاتصالات. بداية المشكلة: منذ 4 أيام. التكرار: غالبًا في المساء. الأثر: لم يحدده العميل. التواصل السابق: تواصل مع مقدم الخدمة (منذ يومين) دون حل. رقم البلاغ السابق: 7 7 1 0 4 5.": "4806f017d280eff1.mp3",
+    "en:Problem: Home internet problem. Service: Home internet. Provider: Sahab Telecom. Started: 4 days ago. Frequency: Mostly in the evening. Impact: Not specified by customer. Previous contact: Contacted the provider (Two days ago) without resolution. Previous reference: 7 7 1 0 4 5.": "b58b6e1567cd5206.mp3"
+  },
+  "generated": "2026-12-08T09:23:21.465Z",
+  "voice": "ElevenLabs — project voice (ELEVENLABS_VOICE_ID / ELEVENLABS_VOICE_ID_EN), generated once"
+}

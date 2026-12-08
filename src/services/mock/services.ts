@@ -3,8 +3,10 @@ import type { AssistantService, AuthService, CaseService, NotificationService } 
 import { store } from '../../store/store';
 import * as ops from './caseOps';
 import { createGovCase } from './govOps';
+import * as intelOps from './intelligenceOps';
 import { buildSummary, greeting, step } from '../assistant/engine';
 import { uid } from '../../lib/utils';
+import { appKey, appStorage } from '../../demo/demoMode';
 
 /* ------------------------------------------------------------------ cases */
 export const caseService: CaseService = {
@@ -73,7 +75,8 @@ export const notificationService: NotificationService = {
 };
 
 /* ------------------------------------------------------------------- auth */
-const SESSION_KEY = 'wasl.prototype.session';
+/** Namespaced in demo mode (sessionStorage), so a demo never changes the normal sign-in. */
+export const SESSION_KEY = appKey('wasl.prototype.session');
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const err = (ar: string, en: string) => new ops.WaslError({ ar, en });
 
@@ -83,7 +86,7 @@ export const authService: AuthService = {
     await delay(350);
     const u = store.get().users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
     if (!u || u.password !== password) throw err('البريد الإلكتروني أو كلمة المرور غير صحيحة', 'Incorrect email or password');
-    localStorage.setItem(SESSION_KEY, u.id);
+    appStorage?.setItem(SESSION_KEY, u.id);
     return u;
   },
   async register({ name, email, password, region }) {
@@ -91,15 +94,15 @@ export const authService: AuthService = {
     if (store.get().users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) throw err('هذا البريد مسجل مسبقًا', 'This email is already registered');
     const u: User = { id: uid('u'), role: 'customer', name: name.trim(), email: email.trim(), password, region, phoneMasked: '05• ••• ••••', services: [] };
     store.update((s) => { s.users.push(u); });
-    localStorage.setItem(SESSION_KEY, u.id);
+    appStorage?.setItem(SESSION_KEY, u.id);
     return u;
   },
-  logout() { localStorage.removeItem(SESSION_KEY); },
-  currentUserId() { try { return localStorage.getItem(SESSION_KEY); } catch { return null; } },
+  logout() { appStorage?.removeItem(SESSION_KEY); },
+  currentUserId() { try { return appStorage?.getItem(SESSION_KEY) ?? null; } catch { return null; } },
   async loginAsDemo(email) {
     const u = store.get().users.find((x) => x.email === email);
     if (!u) throw err('حساب العرض غير موجود', 'Demo account not found');
-    localStorage.setItem(SESSION_KEY, u.id);
+    appStorage?.setItem(SESSION_KEY, u.id);
     return u;
   },
 };
@@ -113,4 +116,20 @@ export const mockAssistant: AssistantService = {
     return step(state, text, ctx);
   },
   summarize: buildSummary,
+};
+
+/* ------------------------------------------------------ WASL Intelligence */
+type IntelActor = Parameters<typeof intelOps.setDemoPlan>[1];
+export const intelligenceService = {
+  setDemoPlan: (a: IntelActor, plan: 'core' | 'intelligence') => store.update((s) => intelOps.setDemoPlan(s, a, plan)),
+  setWeatherSimulation: (a: IntelActor, on: boolean) => store.update((s) => intelOps.setWeatherSimulation(s, a, on)),
+  requestCoordination: (a: IntelActor, input: intelOps.NewCoordination, risk: Parameters<typeof intelOps.requestCoordination>[3]) => {
+    let id = '';
+    store.update((s) => { id = intelOps.requestCoordination(s, a, input, risk).id; });
+    return id;
+  },
+  acknowledge: (id: string, a: IntelActor) => store.update((s) => intelOps.acknowledgeCoordination(s, id, a)),
+  startReview: (id: string, a: IntelActor) => store.update((s) => intelOps.startCoordinationReview(s, id, a)),
+  report: (id: string, a: IntelActor, outcome: 'action_taken' | 'no_action_needed', text: string) => store.update((s) => intelOps.reportCoordination(s, id, a, outcome, text)),
+  close: (id: string, a: IntelActor) => store.update((s) => intelOps.closeCoordination(s, id, a)),
 };
