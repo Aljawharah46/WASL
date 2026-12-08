@@ -9,12 +9,14 @@ import type { Lang } from '../../../shared/complaint';
 import { LIMITS } from '../../../shared/complaint';
 import { services } from '..';
 import { VoiceError } from '../mock/voiceService';
-import { aiStatus, synthesize } from './client';
+import { AiError, aiStatus, synthesize, type AiErrorCode } from './client';
 import { setCloudAudio, stopCloudAudio } from './audioBus';
 
 export type PlaySource = 'elevenlabs' | 'browser' | 'none';
 export interface PlayHandle {
   source: PlaySource;
+  /** why ElevenLabs was not used for this reply (when it is configured but failed) */
+  fallbackReason?: AiErrorCode;
   done: Promise<'ended' | 'stopped' | 'error'>;
   stop(): void;
   pause(): void;
@@ -43,7 +45,9 @@ export async function playReply(text: string, o: PlayOptions, opts: { preferClou
   const status = await aiStatus();
   if (opts.preferCloud === false || !status.tts) return browserPlay(clean, o);
   let blob: Blob;
-  try { blob = await synthesize(clean, o.lang); } catch { return browserPlay(clean, o); }
+  try { blob = await synthesize(clean, o.lang); } catch (e) {
+    return { ...browserPlay(clean, o), fallbackReason: e instanceof AiError ? e.code : 'provider' };
+  }
 
   window.speechSynthesis?.cancel();
   stopCloudAudio();

@@ -14,7 +14,7 @@ export const SERVICES: Record<ServiceType, L> = {
   mobile_network: { ar: 'شبكة الجوال', en: 'Mobile network' },
   billing: { ar: 'الفواتير والرسوم', en: 'Billing & charges' },
   other: { ar: 'خدمة أخرى', en: 'Other service' },
-  enterprise: { ar: 'اتصال الجهات الحكومية', en: 'Government connectivity' },
+  enterprise: { ar: 'اتصال المؤسسات والجهات', en: 'Enterprise connectivity' },
 };
 
 /** Services an individual customer can choose (government connectivity is raised from the government portal). */

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
-import { Check, Copy, Download, Eye, EyeOff, FileText, Network, Receipt, Share2, Smartphone, Wifi } from 'lucide-react';
+import { Check, Copy, Download, Eye, EyeOff, FileText, Fingerprint, Network, Receipt, Share2, ShieldCheck, Smartphone, Timer, Users, Wifi } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { Badge, PriorityBadge, StatusBadge } from '../ui';
-import { Logo, symbolUrl } from '../brand/Logo';
 import { orgName, orgOf } from '../../services/mock/caseOps';
 import { GOV_SERVICES, REGIONS, SERVICES, arHours } from '../../lib/labels';
 import { USERS } from '../../data/orgs';
-import { cn, fmtRelative } from '../../lib/utils';
+import { cn, fmtDateTime, fmtRelative } from '../../lib/utils';
 import { useNow } from '../../hooks/useNow';
-import type { AppState, CaseRecord, Lang, Priority, Region, ServiceType, User } from '../../types';
+import type { AppState, CaseRecord, Lang, ServiceType, User } from '../../types';
 
 /* ------------------------------------------------------------ helpers */
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -32,11 +31,6 @@ const maskId = (v?: string) => { const d = digits(v); return d.length >= 6 ? `${
 const maskName = (v: string) => { const p = v.trim().split(/\s+/); return p.length < 3 ? v : [p[0], ...p.slice(1, -1).map((x) => `${x[0]}.`), p.at(-1)].join(' '); };
 
 const ICON: Record<ServiceType, typeof Wifi> = { home_internet: Wifi, mobile_network: Smartphone, billing: Receipt, other: FileText, enterprise: Network };
-const MRZ_SERVICE: Record<ServiceType, string> = { home_internet: 'INTERNET', mobile_network: 'MOBILE', billing: 'BILLING', other: 'OTHER', enterprise: 'GOVNET' };
-const MRZ_PRIORITY: Record<Priority, string> = { critical: 'P1', high: 'P2', normal: 'P3' };
-const MRZ_REGION: Record<Region, string> = { riyadh: 'RIY', jeddah: 'JED', dammam: 'DMM', makkah: 'MKK', madinah: 'MED', other: 'OTH' };
-const mrzWord = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]+/g, '<').replace(/^<|<$/g, '');
-const mrzLine = (parts: string[]) => parts.filter(Boolean).join('<<').padEnd(44, '<').slice(0, 44);
 
 function caseType(c: CaseRecord): [string, string] {
   switch (c.summary.symptom) {
@@ -46,7 +40,6 @@ function caseType(c: CaseRecord): [string, string] {
     default: return c.summary.service === 'billing' ? ['اعتراض على الفاتورة', 'Billing dispute'] : ['بلاغ خدمة', 'Service report'];
   }
 }
-const MRZ_TYPE = (c: CaseRecord) => ({ full_outage: 'OUTAGE', intermittent: 'OUTAGE', degraded: 'DEGRADED', billing: 'DISPUTE', other: 'REPORT' }[c.summary.symptom ?? 'other']);
 
 /** Time remaining as "2 يوم 5 ساعات"; urgent when under 24h or overdue. */
 function remaining(c: CaseRecord, lang: Lang, now: number) {
@@ -69,9 +62,11 @@ function useHolder(c: CaseRecord, s: AppState): User | undefined {
 
 /* ----------------------------------------------------------- passport */
 /**
- * جواز الحالة — a passport-style data page for one case, followed by the journey as entry stamps
- * and the copy / PDF / share actions. Phone number and national ID are always masked on screen and in
- * the PDF; the service number can be revealed on screen for 5 seconds.
+ * جواز الحالة (Case Passport) — the digital identity and lifecycle record of one case. The name is a
+ * concept: one WSL number that every participating organization sees, from approval to resolution.
+ * Layout: identity header (ID, status, priority, SLA) → shared-identity strip → key facts →
+ * approved summary → lifecycle → collaboration history. Phone number and national ID are always
+ * masked on screen and in the PDF; the service number can be revealed on screen for 5 seconds.
  */
 export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: AppState; headingLevel?: 1 | 2 }) {
   const { t, l, prefs } = usePrefs();
@@ -90,30 +85,35 @@ export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: App
   const gov = c.gov;
   const entity = gov ? (s.gov ?? []).find((e) => e.id === gov.entityId) : undefined;
   const site = gov ? entity?.sites.find((x) => x.id === gov.siteId) : undefined;
-  const channel = gov ? t('البوابة الحكومية', 'Government portal') : c.channel === 'voice' ? t('المساعد الصوتي', 'Voice assistant') : t('مساعد وصل (محادثة)', 'WASL Assistant (chat)');
+  const channel = gov ? t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal') : c.channel === 'voice' ? t('المساعد الصوتي', 'Voice assistant') : t('مساعد وصل (محادثة)', 'WASL Assistant (chat)');
   const H = `h${headingLevel}` as const;
   const url = `${window.location.origin}${gov ? '/government' : '/app'}/cases/${c.id}`;
+  const closed = c.status === 'resolved';
 
-  const mrz = useMemo(() => {
-    const created = new Date(c.createdAt);
-    return [
-      mrzLine(['WSL', digits(c.id), MRZ_SERVICE[c.summary.service], MRZ_TYPE(c)]),
-      mrzLine([mrzWord(orgName(s, c.responsibleOrgId).en), `${created.getFullYear()}${pad(created.getMonth() + 1)}${pad(created.getDate())}${pad(created.getHours())}`, MRZ_PRIORITY[c.priority.level], region ? MRZ_REGION[region] : 'OTH']),
-    ];
-  }, [c, s, region]);
+  /** every organization that has worked on this case, in order of first involvement — all see the same WSL number */
+  const participants = useMemo(() => {
+    const ids: string[] = [];
+    const add = (id?: string) => { if (id && !ids.includes(id)) ids.push(id); };
+    s.events.filter((e) => e.caseId === c.id && e.customerVisible).sort((a, b) => a.at.localeCompare(b.at)).forEach((e) => add(e.actorOrgId));
+    c.transfers.forEach((x) => { add(x.fromOrgId); add(x.toOrgId); });
+    add(c.responsibleOrgId);
+    return ids.filter((id) => orgOf(s, id) && id !== gov?.entityId);
+  }, [s, c, gov?.entityId]);
+
+  const sla = gov
+    ? t(`إصلاح خلال ${arHours(gov.slaHours)} (حسب العقد)`, `Repair within ${gov.slaHours} hours (contract)`)
+    : t(`حتى ${fmtIssued(c.deadline, lang)}`, `Due ${fmtIssued(c.deadline, lang)}`);
 
   const fields: { k: string; v: ReactNode; ltr?: boolean }[] = [
-    { k: t('رقم الحالة', 'Case No.'), v: c.id, ltr: true },
     { k: t('تاريخ الإنشاء', 'Created'), v: <span className="num">{fmtIssued(c.createdAt, lang)}</span> },
     { k: t('نوع الحالة', 'Type'), v: t(...caseType(c)) },
     { k: t('التصنيف الفرعي', 'Subcategory'), v: c.summary.title },
     { k: t('قناة الرفع', 'Channel'), v: channel },
     ...(gov ? [
-      { k: t('الجهة', 'Entity'), v: entity ? l(entity.name) : '—' },
+      { k: t('الجهة المستفيدة', 'Client organization'), v: entity ? l(entity.name) : '—' },
       { k: t('الموقع', 'Site'), v: site ? `${l(site.name)} — ${l(REGIONS[site.region])}` : '—' },
       { k: t('الخدمة', 'Service'), v: `${l(GOV_SERVICES[gov.serviceKind])} — ${l(orgName(s, c.summary.providerId ?? c.responsibleOrgId))}` },
       { k: t('رقم العقد', 'Contract No.'), v: gov.contractId, ltr: true },
-      { k: t('مستوى الخدمة المتفق عليه', 'Agreed service level'), v: t(`إصلاح خلال ${arHours(gov.slaHours)}`, `Repair within ${gov.slaHours} hours`) },
       ...(gov.critical ? [{ k: t('تصنيف الخدمة', 'Service class'), v: <Badge tone="critical">{t('خدمة حرجة', 'Critical service')}</Badge> }] : []),
     ] : [{
       k: t('رقم الخدمة', 'Service No.'),
@@ -131,125 +131,158 @@ export function CasePassport({ c, s, headingLevel = 2 }: { c: CaseRecord; s: App
     { k: t('صاحب الحالة', 'Holder'), v: holder ? maskName(holder.fullName ?? holder.name) : '—' },
     { k: t('الهوية الوطنية', 'National ID'), v: maskId(holder?.nationalId), ltr: true },
     { k: t('المدينة', 'City'), v: region ? l(REGIONS[region]) : '—' }]),
-    { k: t('الجهة المسؤولة', 'Responsible Entity'), v: `${l(orgName(s, c.responsibleOrgId))} (${orgKind})` },
-    { k: t('الأولوية', 'Priority'), v: <PriorityBadge level={c.priority.level} /> },
-    { k: t('الحالة', 'Status'), v: <StatusBadge status={c.status} /> },
-    {
-      k: t('المهلة المتبقية', 'Time Remaining'),
-      v: c.status === 'resolved' ? t('أُغلقت الحالة', 'Case closed') : <span className={cn('num', rem.urgent && 'pp-urgent')}>{rem.text}</span>,
-    },
     { k: t('آخر تحديث', 'Last Update'), v: fmtRelative(c.lastUpdateAt, lang, now) },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="pp-wrap">
-        <div ref={card} className="pp" role="group" aria-labelledby={`pp-${c.id}`}>
-          <Guilloche />
-          <img src={symbolUrl} alt="" aria-hidden data-a11y-keep className="pp-watermark" />
-
-          <div className="pp-band">
-            <div className="flex items-center gap-3">
-              <Logo variant="light" size="sm" />
+      <div ref={card} className="pp" role="group" aria-labelledby={`pp-${c.id}`}>
+        {/* identity header */}
+        <div className="pp-head">
+          <div className="pp-head-main">
+            <p className="pp-kicker">
+              <Fingerprint aria-hidden />
               <H id={`pp-${c.id}`} className="pp-title">{t('جواز الحالة', 'Case Passport')}<span className="sr-only"> {c.id}</span></H>
+              <span className="pp-kicker-sub">· {t('سجل هوية الحالة ودورة حياتها', 'Case identity & lifecycle record')}</span>
+            </p>
+            <div className="pp-id-row">
+              <span className="pp-cat" aria-hidden><Icon strokeWidth={1.8} /></span>
+              <p className="pp-id" dir="ltr">{c.id}</p>
+              <span className="sr-only">{t('فئة الحالة: ', 'Case category: ')}{l(SERVICES[c.summary.service])}</span>
             </div>
-            <div className="pp-band-end">
-              <p className="pp-band-alt" lang={lang === 'ar' ? 'en' : 'ar'}>{lang === 'ar' ? 'CASE PASSPORT' : 'جواز الحالة'}</p>
-              <p className="pp-band-sub">{t('منصة وصل · حل تقني مستقل مقترح لقطاع الاتصالات', 'WASL platform · An independent proposed solution for the telecom sector')}</p>
-            </div>
+            <p className="pp-subject">{c.summary.title}</p>
           </div>
-
-          <div className="pp-body">
-            <div className="pp-photo">
-              <span className="pp-icon"><Icon aria-hidden strokeWidth={1.6} /><span className="sr-only">{t('فئة الحالة: ', 'Case category: ')}{l(SERVICES[c.summary.service])}</span></span>
-              <p className="pp-number" dir="ltr">{c.id}</p>
-            </div>
-            <dl className="pp-fields">
-              {fields.map((f) => (
-                <div key={f.k} className="pp-field">
-                  <dt>{f.k}</dt>
-                  <dd className={cn(f.ltr && 'ltr-text num')} dir={f.ltr ? 'ltr' : undefined}>{f.v}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="pp-qr" role="img" aria-label={t(`رمز QR لتتبع الحالة ${c.id}`, `QR code to track case ${c.id}`)}>
-              <QRCodeCanvas value={url} size={72} marginSize={1} fgColor="#06314b" bgColor="#ffffff" title={url} />
-            </div>
-          </div>
-
-          <div className="pp-foot">
-            <div className="pp-mrz" aria-hidden dir="ltr">
-              <span>{mrz[0]}</span><span>{mrz[1]}</span>
-            </div>
+          <div className="pp-qr" role="img" aria-label={t(`رمز QR لتتبع الحالة ${c.id}`, `QR code to track case ${c.id}`)}>
+            <QRCodeCanvas value={url} size={76} marginSize={1} fgColor="#06314b" bgColor="#ffffff" title={url} />
           </div>
         </div>
+
+        {/* the four facts every participant checks first */}
+        <dl className="pp-kpis">
+          <div className="pp-kpi"><dt>{t('الحالة', 'Status')}</dt><dd><StatusBadge status={c.status} /></dd></div>
+          <div className="pp-kpi"><dt>{t('الأولوية', 'Priority')}</dt><dd><PriorityBadge level={c.priority.level} /></dd></div>
+          <div className="pp-kpi pp-kpi-wide"><dt>{t('الجهة المسؤولة', 'Responsible entity')}</dt><dd>{l(orgName(s, c.responsibleOrgId))} <span className="pp-muted">({orgKind})</span></dd></div>
+          <div className={cn('pp-kpi pp-kpi-wide', rem.urgent && !closed && 'pp-kpi-alert')}>
+            <dt><Timer aria-hidden />{t('مستوى الخدمة (SLA)', 'Service level (SLA)')}</dt>
+            <dd className="flex-col items-start!">
+              <span>{sla}</span>
+              <span className={cn('num text-[0.8125rem]', rem.urgent && !closed ? 'pp-urgent' : 'pp-muted')}>{closed ? t('أُغلقت الحالة', 'Case closed') : t(`المتبقي: ${rem.text}`, `Remaining: ${rem.text}`)}</span>
+            </dd>
+          </div>
+        </dl>
+
+        {/* one identity across organizations */}
+        <div className="pp-shared">
+          <p className="pp-shared-text">
+            <ShieldCheck aria-hidden />
+            {t(`هوية واحدة للحالة: يظهر الرقم نفسه `, 'One case identity: the same number ')}<b dir="ltr" className="num">{c.id}</b>{t(' بالبيانات نفسها لدى كل جهة مشاركة.', ' and the same record appear at every participating organization.')}
+          </p>
+          <ul className="pp-orgs" aria-label={t('الجهات المشاركة في الحالة', 'Organizations on this case')}>
+            <li className="pp-org"><Check aria-hidden />{gov ? (entity ? l(entity.name) : t('الجهة المستفيدة', 'Client organization')) : t('العميل', 'Customer')}</li>
+            <li className="pp-org"><Check aria-hidden />{t('منصة وصل', 'WASL platform')}</li>
+            {participants.filter((id) => id !== 'wasl-ops').map((id) => (
+              <li key={id} className={cn('pp-org', id === c.responsibleOrgId && 'pp-org-current')}>
+                <Check aria-hidden />{l(orgName(s, id))}{id === c.responsibleOrgId && !closed && <span className="pp-org-tag">{t('المسؤولة الآن', 'Now responsible')}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="pp-body">
+          <dl className="pp-fields">
+            {fields.map((f) => (
+              <div key={f.k} className="pp-field">
+                <dt>{f.k}</dt>
+                <dd className={cn(f.ltr && 'ltr-text num')} dir={f.ltr ? 'ltr' : undefined}>{f.v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="pp-summary">
+            <p className="pp-section-label">{t('ملخص الحالة المعتمد', 'Approved case summary')}</p>
+            <p className="pp-summary-text" dir="auto">{c.summary.description}</p>
+            {c.approvedAt && <p className="pp-muted text-xs">{t('اعتُمد في ', 'Approved ')}<span className="num">{fmtIssued(c.approvedAt, lang)}</span></p>}
+          </div>
+        </div>
+
+        <CaseLifecycle c={c} s={s} />
       </div>
 
-      <CaseStamps c={c} s={s} />
+      <CollaborationHistory c={c} s={s} />
       <PassportActions c={c} card={card} url={url} onBeforeExport={() => setReveal(false)} />
     </div>
   );
 }
 
-/** Very fine wave lines, like the security print of a passport page. */
-function Guilloche() {
-  const lines = Array.from({ length: 14 }, (_, i) => i);
+/* ---------------------------------------------------------- lifecycle */
+/** The case lifecycle as a stepper: done steps with their time, the current step highlighted. */
+export function CaseLifecycle({ c, s }: { c: CaseRecord; s: AppState }) {
+  const { t, prefs } = usePrefs();
+  const ev = (types: string[]) => s.events.filter((e) => e.caseId === c.id && types.includes(e.type)).map((e) => e.at).sort()[0];
+  const steps = [
+    { label: t('اعتماد الملخص', 'Summary approved'), at: c.approvedAt ?? ev(['summary_approved']) },
+    { label: t('إصدار جواز الحالة', 'Passport issued'), at: ev(['passport_created']) ?? c.createdAt },
+    { label: t('توجيه للجهة المختصة', 'Routed'), at: ev(['routed']) },
+    { label: t('استلام الجهة', 'Received'), at: c.acceptedAt ?? ev(['received', 'accepted', 'jurisdiction_confirmed']) },
+    { label: t('قيد المعالجة', 'In progress'), at: ev(['processing_started']) ?? (c.status === 'in_progress' || c.status === 'resolved' ? ev(['progress_update', 'task_created']) : undefined) },
+    { label: t('تم الحل', 'Resolved'), at: c.resolution?.at ?? ev(['resolved']) },
+  ];
+  // a step counts as done if it, or any later step, has happened
+  const lastDone = steps.reduce((m, x, i) => (x.at ? i : m), -1);
+  const closed = c.status === 'resolved';
+  // the latest stage reached is where the case is now (all of them are done once resolved)
+  const current = closed ? -1 : lastDone;
   return (
-    <svg className="pp-guilloche" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden focusable="false">
-      {lines.map((i) => {
-        const y = 20 + i * 28; const a = 9 + (i % 3) * 3;
-        let d = `M0 ${y}`;
-        for (let x = 0; x <= 600; x += 25) d += ` Q${x + 12.5} ${(x / 25) % 2 === 0 ? y - a : y + a} ${x + 25} ${y}`;
-        return <path key={i} d={d} />;
-      })}
-      {lines.slice(0, 10).map((i) => <ellipse key={`e${i}`} cx="300" cy="200" rx={60 + i * 26} ry={30 + i * 15} />)}
-    </svg>
+    <section className="pp-life" aria-labelledby={`lc-${c.id}`}>
+      <h3 id={`lc-${c.id}`} className="pp-section-label">{t('دورة حياة الحالة', 'Case lifecycle')}</h3>
+      <ol className="pp-steps">
+        {steps.map((x, i) => {
+          const done = closed ? i <= lastDone : i < lastDone;
+          return (
+            <li key={x.label} className={cn('pp-step', done && 'pp-step-done', i === current && 'pp-step-current')} aria-current={i === current ? 'step' : undefined}>
+              <span className="pp-step-dot" aria-hidden>{done ? <Check /> : <span />}</span>
+              <span className="pp-step-name">{x.label}</span>
+              <span className="pp-step-date num">{x.at ? fmtStamp(x.at, prefs.lang) : t('لاحقًا', 'Later')}{i === current && <b className="pp-step-now">{t('المرحلة الحالية', 'Current stage')}</b>}</span>
+              <span className="sr-only">{done ? t(' — مكتملة', ' — done') : i === current ? '' : t(' — لم تبدأ بعد', ' — not yet')}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
-/* ------------------------------------------------------------- stamps */
-const SEEN_KEY = 'wasl.passport.stamps';
-const ROT = [-5, 4, -3, 6];
-
-/** The journey as passport entry stamps; a newly reached stage plays a short "stamp" animation once. */
-export function CaseStamps({ c, s }: { c: CaseRecord; s: AppState }) {
-  const { t, prefs } = usePrefs();
-  const ev = (types: string[]) => s.events.filter((e) => e.caseId === c.id && types.includes(e.type)).map((e) => e.at).sort()[0];
-  const stages = [
-    { label: t('اعتماد الملخص', 'Summary approved'), at: c.approvedAt },
-    { label: t('إصدار الجواز', 'Passport issued'), at: ev(['passport_created']) ?? c.createdAt },
-    { label: t('استلام الجهة', 'Received by entity'), at: c.acceptedAt ?? ev(['accepted', 'jurisdiction_confirmed', 'processing_started']) },
-    { label: t('تم الحل', 'Resolved'), at: c.resolution?.at },
-  ];
-  const done = stages.filter((x) => x.at).length;
-
-  // which stamps are new since this case was last viewed (first view: none animate)
-  const [fresh] = useState(() => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>;
-      return seen[c.id] === undefined ? done : seen[c.id];
-    } catch { return done; }
-  });
-  useEffect(() => {
-    try {
-      const seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>;
-      seen[c.id] = done; localStorage.setItem(SEEN_KEY, JSON.stringify(seen));
-    } catch { /* storage unavailable */ }
-  }, [c.id, done]);
-
+/* ------------------------------------------------------ collaboration */
+/** Who did what on this case, across organizations (customer-visible events only). */
+function CollaborationHistory({ c, s }: { c: CaseRecord; s: AppState }) {
+  const { t, l, prefs } = usePrefs();
+  const [all, setAll] = useState(false);
+  const items = s.events
+    .filter((e) => e.caseId === c.id && e.customerVisible && (e.actorOrgId || e.type === 'transferred'))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  if (!items.length) return null;
+  const who = (id?: string) => (id ? l(orgName(s, id)) : t('وصل', 'WASL'));
+  /** event messages often start with the organization's name already: don't repeat it */
+  const strip = (msg: string, name: string) => (msg.startsWith(`${name} — `) || msg.startsWith(`${name}: `) ? msg.slice(name.length + (msg[name.length] === ':' ? 2 : 3)) : msg);
+  const shown = all ? items : items.slice(0, 4);
   return (
-    <section aria-labelledby={`st-${c.id}`}>
-      <h3 id={`st-${c.id}`} className="mb-2 text-sm font-bold text-ink-muted">{t('أختام رحلة الحالة', 'Case journey stamps')}</h3>
-      <ol className="pp-stamps">
-        {stages.map((x, i) => (
-          <li key={x.label} className={cn('pp-stamp', x.at ? 'pp-stamp-done' : 'pp-stamp-wait', x.at && i >= fresh && 'pp-stamp-new')}
-            style={x.at ? { ['--rot' as string]: `${ROT[i]}deg` } : undefined}>
-            <span className="pp-stamp-name">{x.label}</span>
-            <span className="pp-stamp-date num">{x.at ? fmtStamp(x.at, prefs.lang) : t('بانتظار', 'Pending')}</span>
-            <span className="sr-only">{x.at ? t(' — مكتملة', ' — done') : t(' — لم تكتمل بعد', ' — not yet')}</span>
+    <section aria-labelledby={`co-${c.id}`} className="rounded-xl border border-line p-4">
+      <h3 id={`co-${c.id}`} className="mb-3 flex items-center gap-2 font-bold text-navy"><Users className="size-4 text-teal-600" aria-hidden />{t('سجل التعاون بين الجهات', 'Collaboration history')}</h3>
+      <ol className="space-y-2.5">
+        {shown.map((e) => (
+          <li key={e.id} className="flex gap-3 text-sm">
+            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-teal" aria-hidden />
+            <div className="min-w-0">
+              <p><b className="text-navy">{who(e.actorOrgId)}</b> — {strip(l(e.message), who(e.actorOrgId))}</p>
+              <p className="text-xs text-ink-muted"><time dateTime={e.at}>{fmtDateTime(e.at, prefs.lang)}</time></p>
+            </div>
           </li>
         ))}
       </ol>
+      {items.length > 4 && (
+        <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="mt-2 min-h-11 text-sm font-semibold text-teal-600 underline-offset-4 hover:underline">
+          {all ? t('عرض أقل', 'Show less') : t(`عرض الكل (${items.length})`, `Show all (${items.length})`)}
+        </button>
+      )}
     </section>
   );
 }
@@ -288,7 +321,7 @@ export async function capturePassport(el: HTMLElement) {
       // screen-reader-only text is invisible on screen; html2canvas ignores its clipping, so drop it from the image
       clone.querySelectorAll('.sr-only').forEach((n) => n.remove());
       // html2canvas mis-aligns inline-flex pills; plain inline blocks render the same badge reliably
-      clone.querySelectorAll<HTMLElement>('.pp-field .rounded-full.border').forEach((b) => {
+      clone.querySelectorAll<HTMLElement>('.pp-field .rounded-full.border, .pp-kpi .rounded-full.border').forEach((b) => {
         Object.assign(b.style, { display: 'inline-block', lineHeight: '18px', paddingTop: '0', paddingBottom: '4px' });
         b.querySelectorAll<HTMLElement>('span[aria-hidden], svg').forEach((d) => { Object.assign(d.style, { display: 'inline-block', verticalAlign: 'middle', marginInlineEnd: '4px' }); });
       });

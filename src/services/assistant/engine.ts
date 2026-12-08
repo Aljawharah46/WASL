@@ -113,8 +113,8 @@ function extractSymptom(t: string, service?: ServiceType): string | undefined {
 
 const PROVIDER_RE: [RegExp, string][] = [
   [/سحاب|sahab/, 'sahab'],
-  [/افق|ofoq|ufuq/, 'ofoq'],
-  [/مدار|madar/, 'madar'],
+  [/ضياء|ضيا موبايل|diyaa|diya/, 'ofoq'],
+  [/سري ?نت|sura/, 'madar'],
 ];
 const REGION_RE: [RegExp, Region][] = [
   [/الرياض|رياض|riyadh/, 'riyadh'],
@@ -348,14 +348,14 @@ export function buildSummary(st: EngineState, ctx: EngineContext): CaseSummary {
         mobile_network: symptom === 'full_outage' ? 'انعدام تغطية شبكة الجوال' : symptom === 'intermittent' ? 'انقطاع المكالمات على شبكة الجوال' : 'ضعف خدمة شبكة الجوال',
         billing: 'اعتراض على رسوم في الفاتورة',
         other: 'مشكلة في خدمة اتصالات',
-        enterprise: 'عطل في اتصال جهة حكومية',
+        enterprise: 'عطل في اتصال مؤسسة أو جهة',
       }
     : {
         home_internet: symptom === 'degraded' ? 'Slow home internet' : recurring ? 'Recurring home internet outage' : 'Home internet outage',
         mobile_network: symptom === 'full_outage' ? 'No mobile coverage' : symptom === 'intermittent' ? 'Dropped calls on mobile network' : 'Degraded mobile service',
         billing: 'Disputed charge on bill',
         other: 'Telecom service issue',
-        enterprise: 'Government connectivity fault',
+        enterprise: 'Organization connectivity fault',
       };
 
   const symptomTxt = symptom && symptom !== 'billing'

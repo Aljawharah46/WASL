@@ -40,25 +40,25 @@ export function Landing() {
 function Hero() {
   const { t } = usePrefs();
   const [src, setSrc] = useState('/images/riyadh.jpg');
-  const btn = 'flex min-h-14 w-full flex-1 items-center justify-center gap-2.5 rounded-lg bg-white px-3 text-base font-medium text-ink transition-colors hover:bg-brand-mist sm:gap-4 sm:px-6 sm:text-lg';
+  const btn = 'flex min-h-14 w-full flex-1 items-center justify-center gap-2.5 rounded-lg bg-white px-3 text-base font-medium text-ink transition-colors hover:bg-brand-mist sm:gap-4 sm:px-6 sm:text-lg md:gap-3 md:px-4';
   const arrow = <ArrowLeft className="size-6 shrink-0 ltr:rotate-180" aria-hidden />;
   return (
     <section aria-labelledby="hero-title" className="relative isolate overflow-hidden bg-brand-navy">
       <img src={src} alt="" aria-hidden onError={() => setSrc('')}
         className={cn('absolute inset-0 -z-20 size-full object-cover', !src && 'hidden')} />
       <div className="absolute inset-0 -z-10 bg-brand-navy/90" aria-hidden />
-      <div className="mx-auto max-w-4xl px-5 pb-36 pt-20 text-center md:pb-44 md:pt-28">
+      <div className="mx-auto max-w-5xl px-5 pb-36 pt-20 text-center md:pb-44 md:pt-28">
         <h1 id="hero-title" className="type-hero font-bold text-brand-lteal">{t('منظومة رقمية متكاملة', 'An Integrated Digital Ecosystem')}</h1>
         <p className="mx-auto mt-5 max-w-3xl text-lg leading-[1.7] text-white md:text-xl md:leading-[1.7]">
           {t('منظومة ذكية تربط مقدمي خدمات الاتصالات ومنصات الوساطة، لتسهيل متابعة حالات العملاء وتبادل المعلومات بين الجهات، حيث تروي قصتك مرة واحدة وتنتقل تفاصيلها بين الجهات المعنية حتى الوصول إلى الحل.',
             'An intelligent ecosystem connecting telecommunications service providers and intermediary platforms to simplify customer case tracking and information sharing. Tell your story once, and its details travel between the relevant entities until a resolution is reached.')}
         </p>
-        {/* three portals: one row of equal buttons on desktop; on phones two on the first row and the third centred below */}
-        <ul className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
+        {/* three portals: one row of equal buttons on desktop, two + one on tablets, stacked full width on phones (long names) */}
+        <ul className="mx-auto mt-10 grid max-w-5xl grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3">
           <li className="flex"><Hint block hint={HINTS.individuals}><Link to="/individuals" className={btn}>{t('بوابة الأفراد', 'Individuals Portal')}{arrow}</Link></Hint></li>
-          <li className="flex"><Hint block hint={HINTS.entities}><Link to="/entities-portal" className={btn}>{t('بوابة الجهات', 'Entities Portal')}{arrow}</Link></Hint></li>
-          <li className="col-span-2 flex w-[calc(50%-0.375rem)] justify-self-center sm:w-[calc(50%-0.5rem)] md:col-span-1 md:w-full">
-            <Hint block hint={HINTS.government}><Link to="/government" className={btn}>{t('البوابة الحكومية', 'Government Portal')}{arrow}</Link></Hint>
+          <li className="flex"><Hint block hint={HINTS.entities}><Link to="/entities-portal" className={btn}>{t('بوابة مقدمي الخدمة والمنصات', 'Providers & Platforms Portal')}{arrow}</Link></Hint></li>
+          <li className="flex sm:col-span-2 md:col-span-1">
+            <Hint block hint={HINTS.government}><Link to="/government" className={btn}>{t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal')}{arrow}</Link></Hint>
           </li>
         </ul>
       </div>

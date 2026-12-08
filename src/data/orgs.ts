@@ -18,7 +18,7 @@ export const ORGS: Organization[] = [
   },
   {
     id: 'ofoq', type: 'provider',
-    name: { ar: 'أفق موبايل', en: 'Ofoq Mobile' }, short: { ar: 'أفق', en: 'Ofoq' },
+    name: { ar: 'ضياء موبايل', en: 'Diyaa Mobile' }, short: { ar: 'ضياء', en: 'Diyaa' },
     handles: ['mobile_network', 'billing'],
     departments: [
       { id: 'radio', name: { ar: 'شبكة الراديو والتغطية', en: 'Radio & coverage' } },
@@ -28,7 +28,7 @@ export const ORGS: Organization[] = [
   },
   {
     id: 'madar', type: 'provider',
-    name: { ar: 'مدار نت', en: 'Madar Net' }, short: { ar: 'مدار', en: 'Madar' },
+    name: { ar: 'سُرى نت', en: 'Sura Net' }, short: { ar: 'سُرى', en: 'Sura' },
     handles: ['home_internet', 'billing'],
     departments: [
       { id: 'network', name: { ar: 'فريق الشبكات', en: 'Network team' } },
@@ -38,7 +38,7 @@ export const ORGS: Organization[] = [
   },
   {
     id: 'nitaq', type: 'provider',
-    name: { ar: 'نطاق للبنية التحتية', en: 'Nitaq Infrastructure' }, short: { ar: 'نطاق', en: 'Nitaq' },
+    name: { ar: 'ركيزة للبنية التحتية', en: 'Rakeezah Infrastructure' }, short: { ar: 'ركيزة', en: 'Rakeezah' },
     handles: ['home_internet'],
     departments: [
       { id: 'backbone', name: { ar: 'مركز عمليات الشبكة الرئيسية', en: 'Backbone operations centre' } },
@@ -80,7 +80,7 @@ export const USERS: User[] = [
     fullName: 'نورة عبدالله القحطاني', phone: '0551234821', nationalId: '1012345652',
     services: [
       { type: 'home_internet', providerId: 'sahab', label: { ar: 'ألياف منزلية 200 ميجا — سحاب للاتصالات', en: 'Home fiber 200 Mbps — Sahab Telecom' } },
-      { type: 'mobile_network', providerId: 'ofoq', label: { ar: 'باقة جوال مفوترة — أفق موبايل', en: 'Postpaid mobile — Ofoq Mobile' } },
+      { type: 'mobile_network', providerId: 'ofoq', label: { ar: 'باقة جوال مفوترة — ضياء موبايل', en: 'Postpaid mobile — Diyaa Mobile' } },
     ],
   },
   { id: 'u-khalid', role: 'provider', orgId: 'sahab', name: 'خالد المطيري', email: 'ops@sahab.demo', password: DEMO_PASSWORD, title: { ar: 'مشرف عمليات الدعم', en: 'Support operations supervisor' } },

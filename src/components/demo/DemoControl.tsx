@@ -2,8 +2,8 @@
  * JUDGING / DEMO CONTROL — not part of the product experience.
  * Role switching, overdue simulation, demo deadlines and reset.
  * Hide with the "Hide" button or Ctrl+Shift+D (also re-shows it). URL ?demo=off hides it too.
- * In the signed-in portals there is no floating button (it would cover content): open it from the
- * profile menu, or add ?demo=1 to the URL to show the floating button for this browser session.
+ * No floating button by default (it would cover content): open it from the profile menu in the portals,
+ * or add ?demo=1 to any URL to show the floating button for this browser session.
  */
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -19,7 +19,6 @@ import { DEMO_OPEN } from '../../layouts/Layouts';
 
 /** Public pages with the floating help (right) and accessibility (left) buttons. */
 const HOME_PATHS = ['/', '/entities', '/journey', '/login', '/register', '/org/login'];
-const PORTAL = /^\/(app|org|regulator)(\/|$)/;
 const FLOAT_KEY = 'wasl.demo.float';
 
 export function DemoControl() {
@@ -50,13 +49,12 @@ export function DemoControl() {
   useEffect(() => { if (!active.find((c) => c.id === caseId)) setCaseId(active[0]?.id ?? ''); }, [active, caseId]);
 
   if (!prefs.demoPanel) return null;
-  const inPortal = PORTAL.test(pathname);
-  if (inPortal && !open && !floatOk) return null;
+  if (!open && !floatOk) return null;
 
   const roles = [
     { email: DEMO_ACCOUNTS.customer, label: t('العميل — نورة', 'Customer — Noura') },
     { email: DEMO_ACCOUNTS.provider, label: t('مقدم الخدمة — سحاب', 'Provider — Sahab') },
-    { email: DEMO_ACCOUNTS.infrastructure, label: t('مقدم خدمة — نطاق', 'Provider — Nitaq') },
+    { email: DEMO_ACCOUNTS.infrastructure, label: t('مقدم خدمة — ركيزة', 'Provider — Rakeezah') },
     { email: DEMO_ACCOUNTS.intermediary, label: t('منصة الوساطة — رابط', 'Mediation — Rabet') },
     { email: DEMO_ACCOUNTS.operations, label: t('عمليات وصل — مراجعة الاختصاص', 'WASL operations — routing review') },
     { email: DEMO_ACCOUNTS.regulator, label: t('مراجع تنظيمي', 'Regulatory reviewer') },

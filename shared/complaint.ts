@@ -20,8 +20,8 @@ export type Symptom = (typeof SYMPTOM_IDS)[number];
 /** Customer-facing providers in the (fictional) WASL organization directory — mirrors src/data/orgs.ts. */
 export const PROVIDER_DIRECTORY = [
   { id: 'sahab', ar: 'سحاب للاتصالات', en: 'Sahab Telecom', aliases: ['سحاب', 'sahab'] },
-  { id: 'ofoq', ar: 'أفق موبايل', en: 'Ofoq Mobile', aliases: ['أفق', 'افق', 'ofoq', 'ufuq'] },
-  { id: 'madar', ar: 'مدار نت', en: 'Madar Net', aliases: ['مدار', 'madar'] },
+  { id: 'ofoq', ar: 'ضياء موبايل', en: 'Diyaa Mobile', aliases: ['ضياء', 'ضيا', 'diyaa', 'diya'] },
+  { id: 'madar', ar: 'سُرى نت', en: 'Sura Net', aliases: ['سُرى نت', 'سرى نت', 'sura'] },
 ] as const;
 export const PROVIDER_IDS = PROVIDER_DIRECTORY.map((p) => p.id);
 export type ProviderId = (typeof PROVIDER_DIRECTORY)[number]['id'];
@@ -136,7 +136,7 @@ const TITLES: Record<ServiceType, Record<Lang, string>> = {
   mobile_network: { ar: 'مشكلة في شبكة الجوال', en: 'Mobile network problem' },
   billing: { ar: 'اعتراض على رسوم في الفاتورة', en: 'Disputed charge on bill' },
   other: { ar: 'مشكلة في خدمة اتصالات', en: 'Telecom service issue' },
-  enterprise: { ar: 'عطل في اتصال جهة حكومية', en: 'Government connectivity fault' },
+  enterprise: { ar: 'عطل في اتصال مؤسسة أو جهة', en: 'Organization connectivity fault' },
 };
 
 /** Same structured output for both channels: AiComplaint → existing CaseSummary. */

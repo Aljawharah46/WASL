@@ -11,7 +11,7 @@ import { createGovCase } from '../services/mock/govOps';
 import * as ops from '../services/mock/caseOps';
 import { hoursAgo } from '../lib/utils';
 
-export const SEED_VERSION = 8;
+export const SEED_VERSION = 9;
 
 /** Version 8 core rule: organizations never reject cases — old stored wording is rewritten. */
 const NO_REJECTION_WORDING: [RegExp, string][] = [
@@ -34,16 +34,50 @@ const NO_REJECTION_WORDING: [RegExp, string][] = [
 ];
 
 /**
+ * Version 9: invented brand names. The old customer-side names are renamed FIRST, because two of the
+ * new government-provider names (نطاق، مدار نت) were previously used by them.
+ */
+const BRAND_RENAMES: [string, string][] = [
+  ['مدار نت', 'سُرى نت'], ['Madar Net', 'Sura Net'], ['أفق موبايل', 'ضياء موبايل'], ['Ofoq Mobile', 'Diyaa Mobile'],
+  ['نطاق للبنية التحتية', 'ركيزة للبنية التحتية'], ['Nitaq Infrastructure', 'Rakeezah Infrastructure'],
+  ['مزود (أ)', 'شبكة الأفق'], ['مزود (ب)', 'نطاق'], ['مزود (ج)', 'مدار نت'],
+  ['Provider (A)', 'Ofuq Network'], ['Provider (B)', 'Nitaq'], ['Provider (C)', 'Madar Net'],
+];
+
+/**
+ * Version 9: every demo site sits in a Riyadh district with real coordinates (street map).
+ * Returns true when anything was missing and has been filled in from the definitions.
+ */
+export function syncGovSites(s: AppState) {
+  let changed = false;
+  for (const e of s.gov ?? []) {
+    const def = GOV_ENTITIES.find((x) => x.id === e.id);
+    for (const site of e.sites) {
+      const d = def?.sites.find((x) => x.id === site.id);
+      if (d && (!site.geo || !site.district)) { Object.assign(site, { region: d.region, district: structuredClone(d.district), geo: { ...d.geo } }); changed = true; }
+    }
+  }
+  return changed;
+}
+
+/**
  * Upgrade stored demo data from version 4 in place: add the WASL operations organization and
  * reviewer account and the new (optional) review fields. Existing cases, events, tasks and
  * transfers are kept exactly as they are — nothing is deleted or re-routed.
  */
 export function migrateState(old: AppState): AppState | null {
-  if (![4, 5, 6, 7].includes(old.version)) return null;
+  if (![4, 5, 6, 7, 8].includes(old.version)) return null;
   let json = JSON.stringify(old);
   for (const [re, to] of NO_REJECTION_WORDING) json = json.replace(re, to);
+  for (const [from, to] of BRAND_RENAMES) json = json.split(from).join(to);
   const s = JSON.parse(json) as AppState;
-  if (old.version === 7) { s.version = SEED_VERSION; return s; }
+  // organization names always follow the current definitions
+  for (const o of s.orgs) {
+    const def = [...ORGS, ...GOV_PROVIDERS].find((x) => x.id === o.id);
+    if (def) { o.name = structuredClone(def.name); o.short = structuredClone(def.short); }
+  }
+  syncGovSites(s);
+  if (old.version >= 7) { s.version = SEED_VERSION; return s; }
   for (const o of ORGS) if (!s.orgs.some((x) => x.id === o.id)) s.orgs.push(structuredClone(o));
   for (const u of USERS) if (!s.users.some((x) => x.id === u.id)) s.users.push(structuredClone(u));
   for (const c of s.cases) c.reviews ??= [];
@@ -64,7 +98,7 @@ export function migrateState(old: AppState): AppState | null {
 
 /**
  * Government portal demo (FICTIONAL): the demo hospital served by three providers named only
- * مزود (أ) / (ب) / (ج), its IT account, a month of resolved cases per provider (for the neutral
+ * شبكة الأفق / نطاق / مدار نت, its IT account, a month of resolved cases per provider (for the neutral
  * comparison) and a current outage of provider A at three sites at once.
  * Built with the same lifecycle functions as live actions. Safe to call once on new or upgraded data.
  */
@@ -159,7 +193,7 @@ export function buildSeed(): AppState {
     },
     {
       id: 'INC-1088', providerId: 'ofoq', service: 'mobile_network', status: 'monitoring', detectedAt: H(20.5),
-      title: { ar: 'انقطاع المكالمات — أفق موبايل في نطاق محدود بجدة', en: 'Dropped calls — Ofoq Mobile, limited area in Jeddah' },
+      title: { ar: 'انقطاع المكالمات — ضياء موبايل في نطاق محدود بجدة', en: 'Dropped calls — Diyaa Mobile, limited area in Jeddah' },
       signalIds: ['sig-ofq-jed'], caseIds: [],
     },
   );
@@ -197,7 +231,7 @@ export function buildSeed(): AppState {
   /* ---------- provider unknown → WASL operations review → assigned, accepted by the receiver ---------- */
   ops.createCase(s, { id: 'WSL-29711', customerId: 'c-omar', channel: 'seed', conversation: [], when: H(50),
     summary: sm({ title: 'اعتراض على رسوم في الفاتورة', description: 'ظهرت رسوم تجوال 340 ريال وأنا ما سافرت.', service: 'billing', region: 'dammam', symptom: 'billing', impact: 'مبلغ 340 ريال', startTime: 'فاتورة الشهر الماضي', previousContact: 'تواصل مع مقدم الخدمة دون حل', previousRef: '553201' }) });
-  ops.decideReview(s, 'WSL-29711', reviewId('WSL-29711'), rayan, { outcome: 'other', orgId: 'madar', justification: 'رقم البلاغ السابق 553201 صادر عن مدار نت، والرسوم المعترض عليها من فاتورتها' }, H(48));
+  ops.decideReview(s, 'WSL-29711', reviewId('WSL-29711'), rayan, { outcome: 'other', orgId: 'madar', justification: 'رقم البلاغ السابق 553201 صادر عن سُرى نت، والرسوم المعترض عليها من فاتورتها' }, H(48));
   acc('WSL-29711', sultan, H(47));
   ops.startProcessing(s, 'WSL-29711', sultan, H(40));
   ops.addUpdate(s, 'WSL-29711', sultan, 'نراجع سجل الاستخدام المرتبط برسوم التجوال.', true, H(30));
@@ -220,7 +254,7 @@ export function buildSeed(): AppState {
   ops.startProcessing(s, 'WSL-30215', abdullah, H(25.5));
   ops.addUpdate(s, 'WSL-30215', abdullah, 'تواصلنا مع الشركتين لتحديد الفترة التي تخص كل منهما.', true, H(20));
 
-  /* ---------- reassignment request with a reason → awaits WASL staff review; Madar stays accountable meanwhile ---------- */
+  /* ---------- reassignment request with a reason → awaits WASL staff review; Sura stays accountable meanwhile ---------- */
   ops.createCase(s, { id: 'WSL-30630', customerId: 'c-turki', channel: 'seed', conversation: [], when: H(4),
     summary: sm({ title: 'انقطاع في الإنترنت المنزلي', description: 'الإنترنت مقطوع منذ الصباح والراوتر مطفأ الأضواء.', service: 'home_internet', providerId: 'madar', region: 'riyadh', symptom: 'full_outage', frequency: 'مستمر' }) });
   ops.reject(s, 'WSL-30630', sultan, 'رقم الخدمة المذكور في الملخص يتبع سحاب للاتصالات وليس لدينا اشتراك بهذا الرقم', 'تم التحقق من نظام المشتركين: لا يوجد حساب مطابق', H(3.5));
@@ -233,7 +267,7 @@ export function buildSeed(): AppState {
     summary: sm({ title: 'بطء في الإنترنت المنزلي', description: 'الإنترنت بطيء جدًا وقت الذروة.', service: 'home_internet', providerId: 'madar', region: 'madinah', symptom: 'degraded', frequency: 'متكرر — غالبًا في المساء' }) });
   acc('WSL-29944', sultan, H(26.2));
   ops.startProcessing(s, 'WSL-29944', sultan, H(26));
-  // scope review after acceptance: no conclusive destination → WASL operations review (Madar stays accountable)
+  // scope review after acceptance: no conclusive destination → WASL operations review (Sura stays accountable)
   ops.requestScopeReview(s, 'WSL-29944', sultan, 'القياسات تشير إلى أن البطء في الشبكة المغذية للحي وليس في خدمتنا', 'قياس السرعة عند نقطة التوزيع أقل من 30% من الباقة', H(6));
 
   /* ---------- resolved history (for regulator statistics) ---------- */
@@ -254,10 +288,10 @@ export function buildSeed(): AppState {
     summary: sm({ title: 'انقطاع في الإنترنت المنزلي', description: 'انقطاع كامل للإنترنت في الحي كله.', service: 'home_internet', providerId: 'madar', region: 'madinah', symptom: 'full_outage', frequency: 'مستمر' }) });
   acc('WSL-29433', sultan, D(5.9));
   ops.startProcessing(s, 'WSL-29433', sultan, D(5.9));
-  ops.requestCooperation(s, 'WSL-29433', sultan, { orgId: 'nitaq', action: 'إصلاح قطع في كابل الألياف المغذي للحي', deadlineHours: 24, reason: 'العطل في البنية التحتية المشتركة وليس لدى مدار نت' }, D(5.8));
+  ops.requestCooperation(s, 'WSL-29433', sultan, { orgId: 'nitaq', action: 'إصلاح قطع في كابل الألياف المغذي للحي', deadlineHours: 24, reason: 'العطل في البنية التحتية المشتركة وليس لدى سُرى نت' }, D(5.8));
   const t29433 = s.cases.find((c) => c.id === 'WSL-29433')!.tasks[0].id;
   ops.updateTask(s, 'WSL-29433', t29433, layan, { status: 'done', note: 'تم إصلاح الكابل وإعادة الخدمة' }, D(5));
-  ops.resolve(s, 'WSL-29433', sultan, 'عادت الخدمة بعد إصلاح الكابل من قبل نطاق للبنية التحتية.', D(4.8));
+  ops.resolve(s, 'WSL-29433', sultan, 'عادت الخدمة بعد إصلاح الكابل من قبل ركيزة للبنية التحتية.', D(4.8));
 
   ops.createCase(s, { id: 'WSL-29380', customerId: 'c-amal', channel: 'seed', conversation: [], when: D(8),
     summary: sm({ title: 'ضعف خدمة شبكة الجوال', description: 'الإنترنت في الجوال بطيء في الحرم.', service: 'mobile_network', providerId: 'sahab', region: 'makkah', symptom: 'degraded' }) });
@@ -267,9 +301,9 @@ export function buildSeed(): AppState {
 
   ops.createCase(s, { id: 'WSL-29310', customerId: 'c-turki', channel: 'seed', conversation: [], when: D(9),
     summary: sm({ title: 'انقطاع في الإنترنت المنزلي', description: 'الإنترنت مقطوع والشركة قالت راجع الجهة الثانية.', service: 'home_internet', providerId: 'sahab', region: 'riyadh', symptom: 'full_outage' }) });
-  // reassignment request naming another provider → WASL staff review the reason and approve → Madar accepts
-  ops.reject(s, 'WSL-29310', khalid, 'رقم الخدمة مسجل لدى مدار نت وليس لدى سحاب', undefined, D(8.9));
-  ops.decideReview(s, 'WSL-29310', reviewId('WSL-29310'), rayan, { outcome: 'approve', justification: 'تم التحقق: رقم الخدمة مسجل لدى مدار نت' }, D(8.85));
+  // reassignment request naming another provider → WASL staff review the reason and approve → Sura accepts
+  ops.reject(s, 'WSL-29310', khalid, 'رقم الخدمة مسجل لدى سُرى نت وليس لدى سحاب', undefined, D(8.9));
+  ops.decideReview(s, 'WSL-29310', reviewId('WSL-29310'), rayan, { outcome: 'approve', justification: 'تم التحقق: رقم الخدمة مسجل لدى سُرى نت' }, D(8.85));
   acc('WSL-29310', sultan, D(8.8));
   ops.startProcessing(s, 'WSL-29310', sultan, D(8.7));
   ops.resolve(s, 'WSL-29310', sultan, 'تم استبدال جهاز الإنهاء البصري وعادت الخدمة.', D(8));

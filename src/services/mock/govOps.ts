@@ -128,7 +128,7 @@ export function createGovCase(s: AppState, i: GovCaseInput): CaseRecord {
       }, true, when);
     }
     notify(s, { recipient: svc.providerId, tone: 'critical', at: when,
-      title: { ar: `حادثة تشمل ${sites.size} مواقع لجهة حكومية — خدمة حرجة`, en: `Incident across ${sites.size} sites of a government entity — critical service` },
+      title: { ar: `حادثة تشمل ${sites.size} مواقع للجهة نفسها — خدمة حرجة`, en: `Incident across ${sites.size} sites of the same organization — critical service` },
       body: { ar: `${entity.name.ar}: جُمعت البلاغات في حادثة واحدة ${incident.id}.`, en: `${entity.name.en}: reports grouped into one incident ${incident.id}.` } });
   }
 

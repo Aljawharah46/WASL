@@ -62,7 +62,7 @@ const chunk = (text: string) =>
   text.split(/\n+|(?<=[.!?؟،؛])\s+/).map((c) => c.trim()).filter((c) => c.length > 1);
 
 /** Signed-in portals: the panel opens from the header button instead of the floating launcher. */
-const PORTAL = /^\/(app|org|regulator)(\/|$)/;
+const PORTAL = /^\/(app|org|regulator)(\/|$)|^\/government(?!\/login)(\/|$)/;
 
 export function AccessibilityProvider({ children }: { children: ReactNode }) {
   const { prefs } = usePrefs();
@@ -248,7 +248,7 @@ function Panel() {
       get: (p) => +p.dyslexiaFont, set: (i) => ({ dyslexiaFont: !!i }) },
     { key: 'tts', icon: Volume2, label: ['النص إلى صوت', 'Text to speech'], get: () => +ttsOn, set: (i) => { setTtsOn(!!i); if (!i) ui.stopReading(); return {}; } },
     { key: 'voice', icon: Mic, label: ['الأوامر الصوتية', 'Voice commands'], get: () => +voiceOn, set: (i) => { setVoiceOn(!!i); return {}; } },
-    { key: 'hints', icon: MessageSquareText, label: ['تلميحات النص', 'Text hints'], tip: ['يعرض شرحًا قصيرًا لعناصر مثل بوابة الجهات وجواز الحالة', 'Shows short explanations for items like the Organizations portal and Case Passport'],
+    { key: 'hints', icon: MessageSquareText, label: ['تلميحات النص', 'Text hints'], tip: ['يعرض شرحًا قصيرًا لعناصر مثل بوابة مقدمي الخدمة والمنصات وجواز الحالة', 'Shows short explanations for items like the Organizations portal and Case Passport'],
       get: (p) => +p.textHints, set: (i) => ({ textHints: !!i }) },
   ];
 
@@ -401,7 +401,8 @@ function VoiceTool({ pt, say, panelLang, nav }: { pt: (a: string, e: string) => 
   const commands = [
     { ar: 'الصفحة الرئيسية', en: 'Home page', match: /رئيسي|home/, run: () => nav('/') },
     { ar: 'افتح بوابة الأفراد', en: 'Open individuals portal', match: /افراد|individual/, run: () => nav('/login') },
-    { ar: 'افتح بوابة الجهات', en: 'Open organizations portal', match: /جهات|organi[sz]ation|entit/, run: () => nav('/org/login') },
+    { ar: 'افتح بوابة مقدمي الخدمة والمنصات', en: 'Open providers & platforms portal', match: /مقدمي|مزود|منصات|provider|platform/, run: () => nav('/org/login') },
+    { ar: 'افتح بوابة المؤسسات والجهات الحكومية', en: 'Open enterprise & government portal', match: /مؤسسات|جهات|حكومي|enterprise|government/, run: () => nav('/government/login') },
     { ar: 'أغلق لوحة الوصول', en: 'Close access panel', match: /(اغلق|سكر|قفل).*(لوح|وصول)|close/, run: () => ui.closePanel() },
   ];
 

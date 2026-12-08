@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Building2, Landmark, Lock, LogIn, UserPlus, UserRound } from 'lucide-react';
+import { Building2, Lock, LogIn, UserPlus, UserRound } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../../app/providers';
 import { Alert, Button, Field, Select } from '../../components/ui';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../data/orgs';
@@ -178,16 +178,16 @@ export function OrgLogin() {
   const form = useLoginForm(['provider', 'intermediary']);
   const pick = (email: string) => { form.setEmail(email); form.setPassword(DEMO_PASSWORD); };
   return (
-    <AuthFrame icon={<Building2 className="size-6" />} title={t('بوابة الجهات', 'Organization portal')} sub={t('لمقدمي خدمات الاتصالات ومنصات الوساطة. الحسابات تُصدر لموظفي الجهات المشاركة.', 'For telecom providers and mediation platforms. Accounts are issued to staff of participating organizations.')}
+    <AuthFrame icon={<Building2 className="size-6" />} title={t('بوابة مقدمي الخدمة والمنصات', 'Providers & Platforms Portal')} sub={t('لمقدمي خدمات الاتصالات ومنصات الوساطة. الحسابات تُصدر لموظفي الجهات المشاركة.', 'For telecom providers and mediation platforms. Accounts are issued to staff of participating organizations.')}
       aside={<DemoAccounts onPick={pick} accounts={[
         { email: DEMO_ACCOUNTS.provider, label: t('خالد — سحاب للاتصالات (مقدم خدمة)', 'Khalid — Sahab Telecom (provider)') },
-        { email: DEMO_ACCOUNTS.infrastructure, label: t('ليان — نطاق للبنية التحتية (مقدم خدمة)', 'Layan — Nitaq Infrastructure (provider)') },
+        { email: DEMO_ACCOUNTS.infrastructure, label: t('ليان — ركيزة للبنية التحتية (مقدم خدمة)', 'Layan — Rakeezah Infrastructure (provider)') },
         { email: DEMO_ACCOUNTS.intermediary, label: t('عبدالله — منصة رابط (وساطة)', 'Abdullah — Rabet (mediation)') },
-        { email: 'care@ofoq.demo', label: t('ماجد — أفق موبايل', 'Majed — Ofoq Mobile') },
-        { email: 'care@madar.demo', label: t('سلطان — مدار نت', 'Sultan — Madar Net') },
-        { email: 'noc@prov-a.demo', label: t('فهد — مزود (أ) لاتصال الجهات الحكومية', 'Fahd — Provider (A), government connectivity') },
-        { email: 'noc@prov-b.demo', label: t('ريم — مزود (ب) لاتصال الجهات الحكومية', 'Reem — Provider (B), government connectivity') },
-        { email: 'noc@prov-c.demo', label: t('ماجد — مزود (ج) لاتصال الجهات الحكومية', 'Majed — Provider (C), government connectivity') },
+        { email: 'care@ofoq.demo', label: t('ماجد — ضياء موبايل', 'Majed — Diyaa Mobile') },
+        { email: 'care@madar.demo', label: t('سلطان — سُرى نت', 'Sultan — Sura Net') },
+        { email: 'noc@prov-a.demo', label: t('فهد — شبكة الأفق لاتصال المؤسسات والجهات', 'Fahd — Ofuq Network, enterprise connectivity') },
+        { email: 'noc@prov-b.demo', label: t('ريم — نطاق لاتصال المؤسسات والجهات', 'Reem — Nitaq, enterprise connectivity') },
+        { email: 'noc@prov-c.demo', label: t('ماجد — مدار نت لاتصال المؤسسات والجهات', 'Majed — Madar Net, enterprise connectivity') },
       ]} />}>
       <LoginForm form={form} cta={t('دخول الموظف', 'Staff sign in')} />
     </AuthFrame>
@@ -235,7 +235,7 @@ export function GovLogin() {
     setBusy(true); setError('');
     try {
       const u = await login(email, password);
-      if (u.role !== 'government') { setError(t('هذا الحساب لا يتبع البوابة الحكومية.', 'This account does not belong to the government portal.')); return; }
+      if (u.role !== 'government') { setError(t('هذا الحساب لا يتبع بوابة المؤسسات والجهات الحكومية.', 'This account does not belong to the Enterprise & Government Portal.')); return; }
       announce(t(`مرحبًا ${u.name}`, `Welcome ${u.name}`));
       nav(loc.state?.from?.startsWith('/government') ? loc.state.from : '/government', { replace: true });
     } catch (err) {
@@ -245,8 +245,8 @@ export function GovLogin() {
   };
 
   return (
-    <AuthFrame tone="dark" icon={<Landmark className="size-6" />} title={t('البوابة الحكومية', 'Government Portal')}
-      sub={t('لفرق تقنية المعلومات في الجهات الحكومية: رفع أعطال الاتصال في مواقع الجهة ومتابعتها مع مزودي الخدمة.', 'For IT teams of government entities: report connectivity faults at the entity’s sites and follow them with the providers.')}
+    <AuthFrame tone="dark" icon={<Building2 className="size-6" />} title={t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal')}
+      sub={t('لفرق تقنية المعلومات في المنشآت التي تعتمد على الاتصال — المستشفيات والمصانع وشركات الخدمات اللوجستية والمنشآت الخاصة والجهات الحكومية: رفع أعطال الاتصال في مواقع المنشأة ومتابعتها مع مزودي الخدمة.', 'For IT teams of organizations that depend on connectivity — hospitals, factories, logistics companies, private enterprises and government entities: report connectivity faults at your sites and follow them with the providers.')}
       aside={(
         <div className="rounded-2xl border-2 border-dashed border-high/50 bg-surface p-4">
           <p className="font-bold text-high">{t('حساب العرض التجريبي', 'Demonstration account')}</p>

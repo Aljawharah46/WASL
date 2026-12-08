@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, Inbox, Link2, ListChecks, Loader, Scale, Search, ShieldAlert, SlidersHorizontal, TimerOff, Landmark, AlarmClock } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Inbox, Link2, ListChecks, Loader, Scale, Search, ShieldAlert, SlidersHorizontal, TimerOff, Building2, AlarmClock } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
 import { Badge, Card, DeadlineChip, EmptyState, PageHeader, PriorityBadge, Select, Tabs } from '../../components/ui';
@@ -185,7 +185,7 @@ function Indicators({ c }: { c: CaseRecord }) {
   if (!c.incidentId && !c.escalated && !c.gov) return null;
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
-      {c.gov?.critical && <Badge tone="critical" icon={<Landmark className="size-3" aria-hidden />}>{t('خدمة حرجة', 'Critical service')}</Badge>}
+      {c.gov?.critical && <Badge tone="critical" icon={<Building2 className="size-3" aria-hidden />}>{t('خدمة حرجة', 'Critical service')}</Badge>}
       {c.gov && <Badge tone="navy" icon={<AlarmClock className="size-3" aria-hidden />}>{t(`مهلة العقد ${arHours(c.gov.slaHours)} · ${c.gov.contractId}`, `Contract SLA ${c.gov.slaHours} h · ${c.gov.contractId}`)}</Badge>}
       {c.incidentId && <Badge tone="high" icon={<Link2 className="size-3" aria-hidden />}>{t('عطل مشترك', 'Shared outage')}</Badge>}
       {c.escalated && <Badge tone="critical" icon={<ShieldAlert className="size-3" aria-hidden />}>{t('مُصعّدة', 'Escalated')}</Badge>}

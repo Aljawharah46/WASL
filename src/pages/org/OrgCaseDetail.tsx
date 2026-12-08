@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeftRight, CheckCircle2, FileCheck2, HelpCircle, Landmark, Lock, MessageSquarePlus, Play, Scale, ShieldAlert, Users, Wrench } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, FileCheck2, HelpCircle, Building2, Lock, MessageSquarePlus, Play, Scale, ShieldAlert, Users, Wrench } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
 import { useAppState } from '../../store/store';
 import { services, WaslError } from '../../services';
@@ -97,7 +97,7 @@ export function OrgCaseDetail() {
 
       {/* the employee understands the issue before deciding */}
       <Card className="p-5" aria-labelledby="sum-h">
-        <h2 id="sum-h" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-muted"><FileCheck2 className="size-4 text-teal-600" aria-hidden />{c.gov ? t('الملخص المعتمد من الجهة الحكومية', 'Summary approved by the government entity') : t('الملخص المعتمد من العميل', 'Customer-approved summary')}</h2>
+        <h2 id="sum-h" className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-muted"><FileCheck2 className="size-4 text-teal-600" aria-hidden />{c.gov ? t('الملخص المعتمد من الجهة المستفيدة', 'Summary approved by the client organization') : t('الملخص المعتمد من العميل', 'Customer-approved summary')}</h2>
         <SummaryBlock c={c} />
         <div className="mt-4"><CustomerInfo name={cust.name} phone={cust.phone} region={c.summary.region ? l(REGIONS[c.summary.region]) : undefined} approvedAt={c.approvedAt} /></div>
       </Card>
@@ -340,7 +340,7 @@ function GovContract({ c }: { c: CaseRecord }) {
   return (
     <Card className="p-5" aria-labelledby="gov-h">
       <h2 id="gov-h" className="mb-3 flex flex-wrap items-center gap-2 font-bold text-navy">
-        <Landmark className="size-5 text-teal-600" aria-hidden />{t('جهة حكومية — بيانات العقد', 'Government entity — contract details')}
+        <Building2 className="size-5 text-teal-600" aria-hidden />{t('مؤسسة أو جهة — بيانات العقد', 'Organization — contract details')}
         {g.critical && <Badge tone="critical">{t('خدمة حرجة', 'Critical service')}</Badge>}
       </h2>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -352,7 +352,7 @@ function GovContract({ c }: { c: CaseRecord }) {
         <KeyVal k={t('المستهلك من المهلة', 'SLA used')} v={<span className={p.breached ? 'num font-bold text-critical' : p.alert ? 'num font-bold text-high' : 'num'}>{c.resolution ? (p.met ? t('حُلّت ضمن المهلة', 'Resolved within SLA') : t('حُلّت بعد المهلة', 'Resolved after SLA')) : `${pct}%`}</span>} />
       </dl>
       {!c.resolution && p.alert && <Alert tone={p.breached ? 'critical' : 'warning'} className="mt-3">{p.breached ? t('تجاوزت الحالة مهلة العقد.', 'The case passed the contract SLA.') : t('استُهلك 75% أو أكثر من مهلة العقد — أعطِ الحالة أولوية.', '75% or more of the contract SLA is used — prioritise this case.')}</Alert>}
-      <p className="mt-3 text-xs text-ink-muted">{t('الأولوية حسب شدة الانقطاع وعدد المتأثرين وأهمية الخدمة — لا تتأثر بقيمة العقد أو الدفع. بيانات الجهات الحكومية مصنفة ومحمية بصلاحيات وصول مقيدة.', 'Priority follows severity, affected users and service criticality — never contract value or payment. Government entity data is classified and protected by restricted access.')}</p>
+      <p className="mt-3 text-xs text-ink-muted">{t('الأولوية حسب شدة الانقطاع وعدد المتأثرين وأهمية الخدمة — لا تتأثر بقيمة العقد أو الدفع. بيانات المؤسسات والجهات مصنفة ومحمية بصلاحيات وصول مقيدة.', 'Priority follows severity, affected users and service criticality — never contract value or payment. Government entity data is classified and protected by restricted access.')}</p>
     </Card>
   );
 }

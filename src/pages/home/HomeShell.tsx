@@ -104,8 +104,8 @@ function useLinks() {
   return {
     portals: [
       { to: '/individuals', label: t('بوابة الأفراد', 'Individuals portal') },
-      { to: '/entities-portal', label: t('بوابة الجهات', 'Organizations portal') },
-      { to: '/government', label: t('البوابة الحكومية', 'Government portal') },
+      { to: '/entities-portal', label: t('بوابة مقدمي الخدمة والمنصات', 'Providers & Platforms Portal') },
+      { to: '/government', label: t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal') },
     ],
     about: { to: '/#about', label: t('عن وصل', 'About WASL') },
     how: { to: '/journey', label: t('كيف تعمل وصل', 'How WASL works') },
@@ -256,8 +256,8 @@ function HomeFooter() {
             <ul>
               <li><a href="https://www.cst.gov.sa" target="_blank" rel="noopener noreferrer" className={footLink}>{t('هيئة الاتصالات والفضاء والتقنية', 'Communications, Space & Technology Commission')}</a></li>
               <li><Link to="/individuals" className={footLink}>{t('بوابة الأفراد', 'Individuals portal')}</Link></li>
-              <li><Link to="/entities-portal" className={footLink}>{t('بوابة الجهات', 'Organizations portal')}</Link></li>
-              <li><Link to="/government" className={footLink}>{t('البوابة الحكومية', 'Government portal')}</Link></li>
+              <li><Link to="/entities-portal" className={footLink}>{t('بوابة مقدمي الخدمة والمنصات', 'Providers & Platforms Portal')}</Link></li>
+              <li><Link to="/government" className={footLink}>{t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal')}</Link></li>
             </ul>
           </FooterAccordion>
           <FooterAccordion id="f-support" title={t('الدعم والمساعدة', 'Support & help')}>

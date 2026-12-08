@@ -65,8 +65,8 @@ export function HintTerm({ hint, children, className }: { hint: Pair; children: 
 
 export const HINTS = {
   individuals: ['بوابة العملاء: ارفع حالة جديدة وتابع حالاتك', 'Customer portal: raise a new case and follow your cases'] as Pair,
-  entities: ['بوابة الجهات: لموظفي مقدمي الخدمة ومنصات الوساطة لاستلام الحالات ومعالجتها', 'Organizations portal: for provider and mediation staff to receive and handle cases'] as Pair,
-  government: ['البوابة الحكومية: لفرق تقنية المعلومات في الجهات الحكومية لرفع أعطال الاتصال في مواقعها ومتابعتها', 'Government portal: for IT teams of government entities to report and follow connectivity faults at their sites'] as Pair,
-  passport: ['جواز الحالة: ملف واحد يجمع تفاصيل حالتك ورقمها وينتقل معها بين الجهات', 'Case Passport: one record with your case details and number that travels between organizations'] as Pair,
+  entities: ['بوابة مقدمي الخدمة والمنصات: لموظفي مقدمي الخدمة ومنصات الوساطة لاستلام الحالات ومعالجتها', 'Providers & Platforms Portal: for provider and mediation staff to receive and handle cases'] as Pair,
+  government: ['بوابة المؤسسات والجهات الحكومية: لفرق تقنية المعلومات في المنشآت التي تعتمد على الاتصال — المستشفيات والمصانع وشركات الخدمات اللوجستية والمنشآت الخاصة والجهات الحكومية — لرفع أعطال الاتصال في مواقعها ومتابعتها', 'Enterprise & Government Portal: for IT teams of organizations that depend on connectivity — hospitals, factories, logistics companies, private enterprises and government entities — to report and follow connectivity faults at their sites'] as Pair,
+  passport: ['جواز الحالة: هوية رقمية واحدة لحالتك — الرقم والسجل نفسه لدى كل الجهات المشاركة حتى الحل', 'Case Passport: one digital identity for your case — the same number and record at every participating organization until resolution'] as Pair,
   approve: ['اعتماد الملخص: تأكيد أن الملخص يصف مشكلتك بدقة قبل إنشاء الحالة وإرسالها', 'Approve summary: confirm the summary describes your problem before the case is created and sent'] as Pair,
 };

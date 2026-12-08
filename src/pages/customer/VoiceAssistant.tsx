@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, FileText, Keyboard, Loader2, MessageSquareText, Mic, MicOff, Pause, Phone, PhoneOff, Play, RotateCcw, Square, Volume2 } from 'lucide-react';
+import { AlertTriangle, FileText, Keyboard, Loader2, MessageSquareText, Mic, MicOff, Pause, Phone, PhoneOff, Play, RotateCcw, RotateCw, Square, Volume2, VolumeX } from 'lucide-react';
 import { usePrefs } from '../../app/providers';
 import { useAiStatus, useAssistantSession } from '../../hooks/useAssistantSession';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -10,7 +10,7 @@ import { Alert, Badge, Button, Card } from '../../components/ui';
 import { Symbol } from '../../components/brand/Logo';
 import { services } from '../../services';
 import { VoiceError } from '../../services/mock/voiceService';
-import { AiError, transcribe } from '../../services/ai/client';
+import { AiError, transcribe, type AiErrorCode } from '../../services/ai/client';
 import { cloudRecordingSupported, recordUtterance, type PlayHandle } from '../../services/ai/speech';
 import { LIMITS } from '../../../shared/complaint';
 import { StageBar } from './AssistantChat';
@@ -18,7 +18,10 @@ import { cn } from '../../lib/utils';
 
 type VState = 'disconnected' | 'connecting' | 'ready' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused' | 'error';
 
-const mmss = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000)); const p = (n: number) => String(n).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`;
+};
 
 /**
  * Voice channel of the ONE shared assistant. Turn-based: record one finalized utterance →
@@ -46,6 +49,12 @@ export function VoiceAssistant() {
   const [muted, setMuted] = useState(false);
   const [sttFallback, setSttFallback] = useState(false);
   const [ttsFallback, setTtsFallback] = useState(false);
+  /** why ElevenLabs is not being used (quota, rate limit, key…) — shown in the fallback notice */
+  const [cloudIssue, setCloudIssue] = useState<AiErrorCode | null>(null);
+  /** assistant voice off: replies are shown as text only (also spends no voice credits) */
+  const [voiceOff, setVoiceOff] = useState(false);
+  /** something the user can retry without re-recording (the last clip that failed to transcribe) */
+  const [retryable, setRetryable] = useState(false);
   const [levels, setLevels] = useState<number[]>(() => Array(28).fill(0.06));
   const [startedAt, setStartedAt] = useState<number>(0);
   const [typed, setTyped] = useState('');
@@ -63,6 +72,9 @@ export function VoiceAssistant() {
   mutedRef.current = muted;
   const sttFallbackRef = useRef(sttFallback);
   sttFallbackRef.current = sttFallback;
+  const voiceOffRef = useRef(voiceOff);
+  voiceOffRef.current = voiceOff;
+  const lastClipRef = useRef<Blob | null>(null);
 
   useEffect(() => { ensure(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -100,10 +112,11 @@ export function VoiceAssistant() {
   /** Speak a reply; resolves true only if it played to the end (then hands-free may listen). */
   const speak = useCallback(async (text: string): Promise<boolean> => {
     stopPlayback();
-    if (!text) return true;
+    if (!text || voiceOffRef.current) { idle(); return true; } // muted assistant: text only, no audio request
     const h = await play(text, { onPlaying: () => { if (sessionRef.current) setVs('speaking'); } });
     playingRef.current = h;
     setTtsFallback(!!status?.tts && h.source !== 'elevenlabs');
+    if (h.fallbackReason) setCloudIssue(h.fallbackReason);
     if (h.source === 'none') { idle(); return true; }
     const r = await h.done;
     if (playingRef.current === h) playingRef.current = null;
@@ -121,6 +134,18 @@ export function VoiceAssistant() {
     other: t('حدث خطأ في التعرّف على الكلام. حاول مجددًا أو استخدم الكتابة.', 'A speech recognition error occurred. Try again or type instead.'),
   } as Record<string, string>)[code] ?? '';
 
+  /** Plain-language reason for an ElevenLabs failure (never shows provider details). */
+  const issueText = (code: AiErrorCode, stt: boolean) => {
+    const what = stt ? t('تحويل كلامك إلى نص', 'transcribing your voice') : t('القراءة الصوتية', 'the spoken reply');
+    switch (code) {
+      case 'quota': return t(`رصيد خدمة الصوت (ElevenLabs) غير كافٍ حاليًا، فتعذّر ${what}. اكتب إجابتك أو استخدم خدمة المتصفح.`, `The voice service (ElevenLabs) is out of credits, so ${what} failed. Type your answer or use the browser service.`);
+      case 'rate_limited': return t(`طلبات كثيرة خلال وقت قصير. انتظر لحظة ثم اضغط «إعادة المحاولة».`, 'Too many requests in a short time. Wait a moment, then press “Retry”.');
+      case 'auth': case 'not_configured': case 'forbidden': return t(`خدمة الصوت (ElevenLabs) غير مهيأة بشكل صحيح على الخادم، فتعذّر ${what}. نستخدم خدمة المتصفح بدلًا منها.`, `The voice service (ElevenLabs) isn’t set up correctly on the server, so ${what} failed. The browser service is used instead.`);
+      case 'timeout': case 'unreachable': return t(`انقطع الاتصال أثناء ${what}. اضغط «إعادة المحاولة» أو اكتب إجابتك.`, `The connection dropped while ${what}. Press “Retry” or type your answer.`);
+      default: return t(`تعذّر ${what} الآن. اضغط «إعادة المحاولة» أو اكتب إجابتك.`, `${stt ? 'Transcription' : 'The spoken reply'} failed. Press “Retry” or type your answer.`);
+    }
+  };
+
   const showError = (msg: string) => { if (!msg) { idle(); return; } setError(msg); announce(msg, true); if (sessionRef.current) setVs('error'); };
 
   /** Record ONE finalized utterance and return its text ('' when nothing usable was heard). */
@@ -130,12 +155,18 @@ export function VoiceAssistant() {
       stopListenRef.current = rec.stop; cancelListenRef.current = rec.cancel;
       const blob = await rec.result;
       if (!sessionRef.current) throw new VoiceError('aborted');
+      lastClipRef.current = blob; // kept in memory only, so "retry" does not need a new recording
       setVs('transcribing');
       try {
         const r = await transcribe(blob, prefs.lang); // the audio is not stored anywhere
+        lastClipRef.current = null;
         return r.text.trim();
       } catch (e) {
-        if (!(e instanceof AiError) || !browserRec) throw e;
+        if (e instanceof AiError) setCloudIssue(e.code);
+        // temporary failures (timeout, network, rate limit) → offer "retry" with the same clip
+        const permanent = e instanceof AiError && ['quota', 'auth', 'not_configured', 'forbidden'].includes(e.code);
+        if (!(e instanceof AiError) || !browserRec || !permanent) throw e;
+        lastClipRef.current = null;
         setSttFallback(true); // ElevenLabs failed → browser recognition for the rest of the session
         announce(t('تعذّرت خدمة تحويل الكلام، نستخدم خدمة المتصفح. قل إجابتك مرة ثانية.', 'Speech service failed; using the browser instead. Please say your answer again.'), true);
         setVs('listening');
@@ -160,7 +191,7 @@ export function VoiceAssistant() {
   const listen = useCallback(async () => {
     if (!sessionRef.current || mutedRef.current || !canListen) return;
     stopPlayback(); // never record while the assistant is talking
-    setError(''); setInterim(''); setVs('listening');
+    setError(''); setRetryable(false); setInterim(''); setVs('listening');
     announce(t('أستمع إليك الآن', 'Listening now'));
     try {
       const text = await captureUtterance();
@@ -170,10 +201,32 @@ export function VoiceAssistant() {
     } catch (e) {
       if (!sessionRef.current) return;
       setInterim('');
-      if (e instanceof AiError) showError(t('تعذّر تحويل الكلام إلى نص الآن. حاول مرة ثانية أو اكتب إجابتك.', 'Could not transcribe right now. Try again or type your answer.'));
+      if (e instanceof AiError) { setRetryable(!!lastClipRef.current); showError(issueText(e.code, true)); }
       else showError(voiceErrorMsg((e as VoiceError)?.code ?? 'other'));
     }
   }, [canListen, handleText, announce, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Retry the last failed step: re-send the same clip (no new recording, no duplicate request) or listen again. */
+  const retry = async () => {
+    const clip = lastClipRef.current;
+    setError(''); setRetryable(false);
+    if (!clip || !sessionRef.current) { listenRef.current(); return; }
+    setVs('transcribing');
+    try {
+      const r = await transcribe(clip, prefs.lang);
+      lastClipRef.current = null;
+      const text = r.text.trim();
+      if (!text) { showError(voiceErrorMsg('no-speech')); return; }
+      await handleText(text, 'voice');
+    } catch (e) {
+      const code = e instanceof AiError ? e.code : 'provider';
+      setCloudIssue(code);
+      const permanent = ['quota', 'auth', 'not_configured', 'forbidden'].includes(code);
+      if (permanent) { lastClipRef.current = null; if (browserRec) setSttFallback(true); }
+      setRetryable(!permanent);
+      showError(issueText(code, true));
+    }
+  };
+
   const listenRef = useRef(listen);
   listenRef.current = listen;
 
@@ -285,7 +338,10 @@ export function VoiceAssistant() {
       {!ttsSupported && !status?.tts && <Alert tone="info" className="mb-4">{t('تحويل النص إلى كلام غير مدعوم هنا؛ ستظهر الردود نصيًا.', 'Text-to-speech is not supported here; replies are shown as text.')}</Alert>}
       {(sttFallback || ttsFallback) && (
         <Alert tone="info" className="mb-4">
-          {t('خدمة ElevenLabs غير متاحة مؤقتًا، نستخدم خدمة الكلام في المتصفح بدلًا منها.', 'ElevenLabs is temporarily unavailable; the browser speech service is used instead.')}
+          {cloudIssue === 'quota' ? t('رصيد ElevenLabs غير كافٍ — ', 'ElevenLabs is out of credits — ')
+            : cloudIssue === 'auth' || cloudIssue === 'not_configured' ? t('مفتاح ElevenLabs غير مقبول على الخادم — ', 'The server’s ElevenLabs key was not accepted — ')
+            : cloudIssue === 'rate_limited' ? t('تم بلوغ حدّ الطلبات مؤقتًا — ', 'Request limit reached for now — ') : t('خدمة ElevenLabs غير متاحة مؤقتًا — ', 'ElevenLabs is temporarily unavailable — ')}
+          {t('وضع احتياطي: نستخدم خدمة الكلام في المتصفح. المحادثة والملخص لم يتغيرا.', 'Fallback mode: the browser speech service is used. Your conversation and summary are unchanged.')}
         </Alert>
       )}
       {fallback && <div className="mb-4"><FallbackNotice reason={fallback} /></div>}
@@ -342,18 +398,32 @@ export function VoiceAssistant() {
               </div>
             )}
             {error && <p role="alert" className="mt-4 flex max-w-sm items-start gap-2 rounded-xl bg-white p-3 text-start text-sm font-semibold text-critical"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />{error}</p>}
+            {error && inSession && (
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <Button variant="light" size="sm" disabled={busy} icon={<RotateCw className="size-4" aria-hidden />} onClick={retry}>
+                  {retryable ? t('إعادة المحاولة', 'Retry') : t('حاول مرة ثانية', 'Try again')}
+                </Button>
+                <Button variant="light" size="sm" icon={<Keyboard className="size-4" aria-hidden />} onClick={() => { cancelListenRef.current(); setError(''); idle(); document.getElementById('voice-typed')?.focus(); }}>
+                  {t('الكتابة بدلًا من الصوت', 'Type instead')}
+                </Button>
+              </div>
+            )}
           </div>
 
           {/* playback */}
           <div className="space-y-3 border-t border-white/10 px-5 py-4">
             <p className="text-sm font-bold text-sky">{t('التحكم في الصوت', 'Playback')}</p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="light" size="sm" disabled={(!ttsSupported && !status?.tts) || !lastReply || vs === 'listening' || busy} icon={<Volume2 className="size-4" aria-hidden />}
+              <Button variant="light" size="sm" disabled={(!ttsSupported && !status?.tts) || voiceOff || !lastReply || vs === 'listening' || busy} icon={<Volume2 className="size-4" aria-hidden />}
                 onClick={() => { if (lastReply) speak(lastReply.text); }}>{t('إعادة آخر رد', 'Repeat last reply')}</Button>
               {vs === 'paused'
                 ? <Button variant="light" size="sm" icon={<Play className="size-4" aria-hidden />} onClick={() => { playingRef.current?.resume(); setVs('speaking'); }}>{t('متابعة', 'Resume')}</Button>
                 : <Button variant="light" size="sm" disabled={vs !== 'speaking'} icon={<Pause className="size-4" aria-hidden />} onClick={() => { playingRef.current?.pause(); setVs('paused'); }}>{t('إيقاف مؤقت', 'Pause')}</Button>}
               <Button variant="light" size="sm" disabled={vs !== 'speaking' && vs !== 'paused'} icon={<Square className="size-4" aria-hidden />} onClick={() => { stopPlayback(); idle(); }}>{t('إيقاف الصوت', 'Stop playback')}</Button>
+              <Button variant="light" size="sm" aria-pressed={voiceOff} icon={voiceOff ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
+                onClick={() => { const next = !voiceOff; setVoiceOff(next); if (next) { stopPlayback(); idle(); } announce(next ? t('تم كتم صوت المساعد، ستظهر الردود نصًا فقط', 'Assistant voice muted; replies are shown as text') : t('تم تشغيل صوت المساعد', 'Assistant voice on')); }}>
+                {voiceOff ? t('تشغيل صوت المساعد', 'Unmute assistant') : t('كتم صوت المساعد', 'Mute assistant')}
+              </Button>
             </div>
             <label className="block text-sm">
               <span className="flex justify-between"><span>{t('سرعة القراءة', 'Speech rate')}</span><span className="num">{prefs.speechRate.toFixed(2)}×</span></span>

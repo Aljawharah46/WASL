@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, AlarmClock, BarChart3, CheckCircle2, Download, FilePlus2, FileText, MapPin, Network, Scale, Timer, Trophy, Users, XCircle } from 'lucide-react';
 import { useAuth, usePrefs } from '../../app/providers';
@@ -6,7 +6,8 @@ import { useAppState } from '../../store/store';
 import { Alert, Badge, Card, CardHeader, EmptyState, LinkButton, PageHeader, PriorityBadge, Stat, StatusBadge } from '../../components/ui';
 import { HBars } from '../../components/charts/Charts';
 import { exportPdf } from '../../lib/exportPdf';
-import { entityProviders, govCasesOf, govEntity, govWarnings, providerStats, siteStatus, slaProgress, type ProviderStats, type SiteStatus } from '../../services/mock/govOps';
+import { EntityLogo } from '../../components/brand/EntityLogo';
+import { entityProviders, govCasesOf, govEntity, govWarnings, providerStats, siteStatus, slaProgress, type SiteStatus } from '../../services/mock/govOps';
 import { orgName } from '../../services/mock/caseOps';
 import { GOV_SERVICES, REGIONS, arHours } from '../../lib/labels';
 import { useNow } from '../../hooks/useNow';
@@ -50,8 +51,7 @@ function compliance(cs: CaseRecord[]) {
   return { done: done.length, met, pct: done.length ? Math.round((met / done.length) * 100) : 100 };
 }
 
-/** Render an element to a one-page PDF (same pipeline as the Case Passport export). */
-/** "كل المزودين / مزود (أ) / …" — a filter shown wherever services or cases are listed. */
+/** "كل المزودين / شبكة الأفق / …" — a filter shown wherever services or cases are listed. */
 export function ProviderFilter({ providers, value, onChange }: { providers: string[]; value: string; onChange: (v: string) => void }) {
   const { t, l } = usePrefs();
   const s = useAppState();
@@ -60,9 +60,9 @@ export function ProviderFilter({ providers, value, onChange }: { providers: stri
     <div role="group" aria-label={t('تصفية حسب المزود', 'Filter by provider')} className="flex flex-wrap gap-2">
       {items.map((x) => (
         <button key={x.id || 'all'} type="button" aria-pressed={value === x.id} onClick={() => onChange(x.id)}
-          className={cn('min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors',
+          className={cn('inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors',
             value === x.id ? 'border-navy bg-navy text-white' : 'border-line bg-surface text-navy hover:bg-sky-50')}>
-          {x.label}
+          {x.id && <EntityLogo id={x.id} size="xs" className={value === x.id ? 'ring-1 ring-white' : ''} />}{x.label}
         </button>
       ))}
     </div>
@@ -116,7 +116,7 @@ export function GovHome() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={t('البوابة الحكومية', 'Government portal')} title={l(entity.name)}
+      <PageHeader eyebrow={t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal')} title={l(entity.name)}
         sub={t(`مرحبًا ${user?.name ?? ''} — متابعة اتصال مواقع الجهة وحالاتها مع مزودي الخدمة.`, `Welcome ${user?.name ?? ''} — follow your sites’ connectivity and cases with the providers.`)}
         actions={<LinkButton to="/government/new" icon={<FilePlus2 className="size-5" aria-hidden />}>{t('رفع حالة', 'Raise a case')}</LinkButton>} />
 
@@ -184,45 +184,20 @@ export function GovHome() {
 }
 
 /* ----------------------------------------------------------------- sites */
-/** A simplified, schematic map (not to scale) with each site's status as colour + icon + text. */
-function SitesMap({ entity, s, sites }: { entity: GovEntity; s: AppState; sites: GovSite[] }) {
-  const { t, l } = usePrefs();
-  return (
-    <figure>
-      <svg viewBox="0 0 100 80" className="h-auto w-full rounded-xl bg-sky-50" role="img" aria-labelledby="map-title">
-        <title id="map-title">{t('خريطة مبسطة لمواقع الجهة وحالتها', 'Simplified map of the entity’s sites and their status')}</title>
-        <path d="M14 30 L30 14 L52 10 L70 16 L84 26 L92 40 L86 56 L70 66 L52 72 L34 70 L20 62 L12 48 Z" fill="var(--color-surface)" stroke="var(--color-line-strong)" strokeWidth="0.5" />
-        {sites.map((x) => {
-          const st = STATUS[siteStatus(s, entity.id, x).status];
-          return (
-            <g key={x.id}>
-              <circle cx={x.map.x} cy={x.map.y} r="3.2" fill={st.fill} stroke="#fff" strokeWidth="0.8" />
-              {x.map.x < 50
-                ? <text x={x.map.x + 4.5} y={x.map.y + 1.2} fontSize="2.8" fill="var(--color-navy)" fontWeight="700" textAnchor="start" direction="ltr">{l(x.name)}</text>
-                : <text x={x.map.x + (x.id === 'site-er' ? 4.5 : -4.5)} y={x.map.y + (x.id === 'site-er' ? 3 : 1.2)} fontSize="2.8" fill="var(--color-navy)" fontWeight="700" textAnchor={x.id === 'site-er' ? 'start' : 'end'} direction="ltr">{l(x.name)}</text>}
-            </g>
-          );
-        })}
-      </svg>
-      <figcaption className="mt-3 flex flex-wrap gap-3 text-sm">
-        {(['up', 'degraded', 'down'] as SiteStatus[]).map((k) => <SiteBadge key={k} status={k} />)}
-        <span className="text-ink-muted">{t('خريطة توضيحية غير مطابقة للمقياس', 'Schematic map, not to scale')}</span>
-      </figcaption>
-    </figure>
-  );
-}
+/** Real street map (Leaflet), loaded only on this page. */
+const SitesMap = lazy(() => import('./SitesMap'));
 
 function SiteCard({ site, entity, s, provider }: { site: GovSite; entity: GovEntity; s: AppState; provider: string }) {
   const { t, l } = usePrefs();
   const st = siteStatus(s, entity.id, site);
   const services = provider ? site.services.filter((v) => v.providerId === provider) : site.services;
   return (
-    <Card as="article" className="p-5" aria-labelledby={`site-${site.id}`}>
+    <Card as="article" className="min-w-0 p-5" aria-labelledby={`site-${site.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id={`site-${site.id}`} className="text-lg font-bold text-navy">{l(site.name)}</h2>
           <p className="flex flex-wrap items-center gap-x-3 text-sm text-ink-muted">
-            <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{l(REGIONS[site.region])}</span>
+            <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{l(site.district)} · {l(REGIONS[site.region])}</span>
             <span className="inline-flex items-center gap-1"><Users className="size-4" aria-hidden /><span className="num">{site.users.toLocaleString('en')}</span> {t('مستخدم', 'users')}</span>
           </p>
         </div>
@@ -268,10 +243,16 @@ export function GovSites() {
         sub={t('الخدمات المتعاقد عليها في كل موقع ومزودها وحالتها الآن.', 'The contracted services at each site, their provider and current status.')} />
       <ProviderFilter providers={entityProviders(entity)} value={provider} onChange={setProvider} />
       <p className="sr-only" aria-live="polite">{t(`${sites.length} مواقع معروضة`, `${sites.length} sites shown`)}</p>
-      <div className="grid gap-6 lg:grid-cols-[2fr_3fr] lg:items-start">
-        <Card className="lg:sticky lg:top-[calc(var(--portal-head)+1rem)]"><CardHeader title={t('الخريطة', 'Map')} icon={<MapPin className="size-5" aria-hidden />} /><div className="px-5 pb-5"><SitesMap entity={entity} s={s} sites={sites} /></div></Card>
-        <div className="space-y-4">{sites.map((x) => <SiteCard key={x.id} site={x} entity={entity} s={s} provider={provider} />)}</div>
-      </div>
+      <Card>
+        <CardHeader title={t('الخريطة', 'Map')} icon={<MapPin className="size-5" aria-hidden />}
+          sub={t('اضغط على أي موقع لعرض خدماته وحالته. انقر على الخريطة لتفعيل التكبير بعجلة الفأرة.', 'Select a site to see its services and status. Click the map to enable scroll-wheel zoom.')} />
+        <div className="px-5 pb-5">
+          <Suspense fallback={<div className="grid h-[320px] place-items-center rounded-2xl border border-line bg-canvas text-sm text-ink-muted md:h-[420px]" role="status">{t('جارٍ تحميل الخريطة…', 'Loading map…')}</div>}>
+            <SitesMap entity={entity} s={s} provider={provider} />
+          </Suspense>
+        </div>
+      </Card>
+      <div className="grid gap-4 xl:grid-cols-2">{sites.map((x) => <SiteCard key={x.id} site={x} entity={entity} s={s} provider={provider} />)}</div>
     </div>
   );
 }
@@ -362,18 +343,30 @@ export function GovReports() {
 }
 
 /* ------------------------------------------------------- provider comparison */
-type Metric = { key: 'avgResolveH' | 'compliance' | 'total' | 'critResponseH'; ar: string; en: string; lowerBetter: boolean; Icon: typeof Timer;
-  fmt: (v: number, ar: boolean) => string };
+type MetricKey = 'avgResolveH' | 'compliance' | 'total' | 'critResponseH' | 'resolved' | 'open';
+type Metric = { key: MetricKey; ar: string; en: string; better: 'low' | 'high' | null; Icon: typeof Timer; fmt: (v: number, ar: boolean) => string; chart: boolean };
 const METRICS: Metric[] = [
-  { key: 'avgResolveH', ar: 'متوسط زمن الحل', en: 'Average resolution time', lowerBetter: true, Icon: AlarmClock, fmt: (v, ar) => fmtH(v, ar) },
-  { key: 'compliance', ar: 'نسبة الالتزام بمهل العقد', en: 'SLA compliance', lowerBetter: false, Icon: CheckCircle2, fmt: (v) => `${v}%` },
-  { key: 'total', ar: 'عدد الحوادث', en: 'Number of incidents', lowerBetter: true, Icon: AlertTriangle, fmt: (v) => String(v) },
-  { key: 'critResponseH', ar: 'زمن الاستجابة للحالات الحرجة', en: 'Critical-case response time', lowerBetter: true, Icon: Timer, fmt: (v, ar) => fmtH(v, ar) },
+  { key: 'avgResolveH', ar: 'متوسط زمن الحل', en: 'Average resolution time', better: 'low', Icon: AlarmClock, fmt: (v, ar) => fmtH(v, ar), chart: true },
+  { key: 'compliance', ar: 'نسبة الالتزام بمهل العقد', en: 'SLA compliance', better: 'high', Icon: CheckCircle2, fmt: (v) => `${v}%`, chart: true },
+  { key: 'total', ar: 'عدد الحوادث', en: 'Number of incidents', better: 'low', Icon: AlertTriangle, fmt: (v) => String(v), chart: true },
+  { key: 'critResponseH', ar: 'زمن الاستجابة للحالات الحرجة', en: 'Critical-case response time', better: 'low', Icon: Timer, fmt: (v, ar) => fmtH(v, ar), chart: true },
+  { key: 'resolved', ar: 'الحالات المحلولة', en: 'Resolved cases', better: null, Icon: CheckCircle2, fmt: (v) => String(v), chart: false },
+  { key: 'open', ar: 'الحالات المفتوحة', en: 'Open cases', better: null, Icon: AlertTriangle, fmt: (v) => String(v), chart: false },
 ];
+const QUARTER_MS = 90 * 24 * 3600_000;
+/** Overall rating from contract-SLA compliance (same thresholds as the regulator's performance levels). */
+type Rating = 'excellent' | 'good' | 'below';
+const RATING = (pct: number | null): Rating | null => (pct === null ? null : pct >= 85 ? 'excellent' : pct >= 75 ? 'good' : 'below');
+const RATING_UI = {
+  excellent: { ar: 'متميز', en: 'Excellent', tone: 'success' as const },
+  good: { ar: 'جيد', en: 'Good', tone: 'teal' as const },
+  below: { ar: 'دون المستهدف', en: 'Below target', tone: 'critical' as const },
+};
 
 /**
  * مقارنة المزودين — a neutral, side-by-side view of every provider serving this entity, measured only
- * against the entity's own cases and contract SLAs (last 30 days). Meant for contract renewals and tenders.
+ * against the entity's own cases and contract SLAs (last 90 days). Table, charts and mobile cards all read
+ * the same rounded values, so the "best" provider is always the same everywhere.
  */
 export function GovProviders() {
   const { t, l, prefs, announce } = usePrefs();
@@ -384,14 +377,30 @@ export function GovProviders() {
   const [msg, setMsg] = useState('');
   if (!entity) return <NoEntity />;
   const ar = prefs.lang === 'ar';
-  const from = now - MONTH_MS;
-  const rows = entityProviders(entity).map((p) => ({ p, name: l(orgName(s, p)), contract: entity.contracts.find((c) => c.providerId === p)!, st: providerStats(cases, p, from) }));
-  const value = (st: ProviderStats, m: Metric) => st[m.key];
-  const best = (m: Metric) => {
-    const vs = rows.map((r) => value(r.st, m)).filter((v): v is number => v !== null);
-    return vs.length ? (m.lowerBetter ? Math.min(...vs) : Math.max(...vs)) : null;
+  const from = now - QUARTER_MS;
+  const round = (v: number | null) => (v === null ? null : Math.round(v * 10) / 10);
+  const rows = entityProviders(entity).map((p) => {
+    const st = providerStats(cases, p, from);
+    const vals: Record<MetricKey, number | null> = {
+      avgResolveH: round(st.avgResolveH), compliance: st.compliance, total: st.total, critResponseH: round(st.critResponseH), resolved: st.resolved, open: st.open,
+    };
+    return { p, name: l(orgName(s, p)), contract: entity.contracts.find((c) => c.providerId === p)!, vals, rating: RATING(st.compliance) };
+  });
+  const bestOf = (m: Metric) => {
+    if (!m.better || rows.length < 2) return null;
+    const vs = rows.map((r) => r.vals[m.key]).filter((v): v is number => v !== null);
+    return vs.length ? (m.better === 'low' ? Math.min(...vs) : Math.max(...vs)) : null;
   };
+  const isBest = (m: Metric, v: number | null) => v !== null && v === bestOf(m);
   const period = `${new Date(from).toLocaleDateString('en-GB')} – ${new Date(now).toLocaleDateString('en-GB')}`;
+  const bestBadge = <Badge tone="teal">{t('الأفضل', 'Best')}</Badge>;
+  const cell = (m: Metric, v: number | null) => (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span className={cn('num text-base', isBest(m, v) ? 'font-bold text-teal-700' : 'font-semibold text-navy')}>{v === null ? '—' : m.fmt(v, ar)}</span>
+      {isBest(m, v) && bestBadge}
+    </span>
+  );
+  const rating = (r: (typeof rows)[number]) => r.rating ? <Badge tone={RATING_UI[r.rating].tone}>{t(RATING_UI[r.rating].ar, RATING_UI[r.rating].en)}</Badge> : <span className="text-ink-muted">—</span>;
 
   const onExport = async () => {
     if (!ref.current) return;
@@ -412,73 +421,90 @@ export function GovProviders() {
 
       <div ref={ref} className="space-y-6 bg-canvas p-1">
         <Alert tone="info" title={t('تقرير محايد يُستخدم عند تجديد العقود وطرح المنافسات', 'A neutral report for contract renewals and tenders')}>
-          {t(`الفترة: آخر 30 يومًا (${period}). تُحسب كل المؤشرات من حالات الجهة ومهل عقودها فقط، ولا يتأثر الترتيب بأي اعتبار تجاري.`,
-            `Period: last 30 days (${period}). Every figure comes only from the entity’s cases and contract SLAs; no commercial factor affects it.`)}
+          {t(`الفترة: آخر 90 يومًا (${period}). تُحسب كل المؤشرات من حالات الجهة ومهل عقودها فقط، ولا يتأثر الترتيب بأي اعتبار تجاري.`,
+            `Period: last 90 days (${period}). Every figure comes only from the entity’s cases and contract SLAs; no commercial factor affects it.`)}
         </Alert>
 
-        {/* side by side */}
-        <Card>
-          <CardHeader title={t('المقارنة جنبًا إلى جنب', 'Side by side')} icon={<Scale className="size-5" aria-hidden />} />
-          <div className="overflow-x-auto px-5 pb-5">
+        <Card aria-labelledby="cmp-title">
+          <div className="px-5 pt-5 pb-3">
+            <h2 id="cmp-title" className="flex items-center gap-2 text-lg font-bold text-navy"><Scale className="size-5 text-teal-600" aria-hidden />{t('مقارنة المزودين · آخر 90 يوم', 'Provider comparison · last 90 days')}</h2>
+            <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-ink-muted">
+              <span className="font-semibold">{t('العقود:', 'Contracts:')}</span>
+              {rows.map((r) => (
+                <span key={r.p} className="whitespace-nowrap">{r.name}: <span className="num" dir="ltr">{r.contract.id}</span> · {t(`إصلاح خلال ${arHours(r.contract.slaHours)}`, `repair within ${r.contract.slaHours} h`)}</span>
+              ))}
+            </p>
+          </div>
+
+          {/* ≥481px: one table, all providers as columns */}
+          <div className="hidden overflow-x-auto px-5 pb-5 min-[481px]:block">
             <table className="w-full min-w-[34rem] text-sm">
               <caption className="sr-only">{t('مقارنة المزودين حسب المؤشرات', 'Providers compared by metric')}</caption>
               <thead>
                 <tr className="border-b border-line">
-                  <th scope="col" className="py-2 text-start font-semibold text-ink-muted">{t('المؤشر', 'Metric')}</th>
+                  <th scope="col" className="py-2.5 text-start font-semibold text-ink-muted">{t('المؤشر', 'Metric')}</th>
                   {rows.map((r) => (
-                    <th key={r.p} scope="col" className="py-2 text-start">
-                      <span className="block font-bold text-navy">{r.name}</span>
-                      <span className="block text-xs font-normal text-ink-muted"><span className="ltr-text num" dir="ltr">{r.contract.id}</span> · {t(`إصلاح خلال ${arHours(r.contract.slaHours)}`, `Repair within ${r.contract.slaHours} h`)}</span>
+                    <th key={r.p} scope="col" className="py-2.5 text-start">
+                      <span className="inline-flex items-center gap-2 font-bold text-navy"><EntityLogo id={r.p} />{r.name}</span>
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {METRICS.map((m) => {
-                  const b = best(m);
-                  return (
-                    <tr key={m.key}>
-                      <th scope="row" className="py-3 text-start font-semibold text-ink">{t(m.ar, m.en)}<span className="block text-xs font-normal text-ink-muted">{m.lowerBetter ? t('الأقل أفضل', 'Lower is better') : t('الأعلى أفضل', 'Higher is better')}</span></th>
-                      {rows.map((r) => {
-                        const v = value(r.st, m);
-                        const top = v !== null && v === b && rows.length > 1;
-                        return (
-                          <td key={r.p} className="py-3">
-                            <span className={cn('num text-base font-bold', top ? 'text-teal-700' : 'text-navy')}>{v === null ? '—' : m.fmt(v, ar)}</span>
-                            {top && <span className="ms-2 inline-flex"><Badge tone="teal">{t('الأفضل', 'Best')}</Badge></span>}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-                <tr>
-                  <th scope="row" className="py-3 text-start font-semibold text-ink">{t('الحالات المحلولة / المفتوحة', 'Resolved / open cases')}</th>
-                  {rows.map((r) => <td key={r.p} className="py-3 num">{t(`${r.st.resolved} محلولة · ${r.st.open} مفتوحة`, `${r.st.resolved} resolved · ${r.st.open} open`)}</td>)}
+                {METRICS.map((m) => (
+                  <tr key={m.key}>
+                    <th scope="row" className="py-3 text-start font-semibold text-ink">{t(m.ar, m.en)}
+                      {m.better && <span className="block text-xs font-normal text-ink-muted">{m.better === 'low' ? t('الأقل أفضل', 'Lower is better') : t('الأعلى أفضل', 'Higher is better')}</span>}
+                    </th>
+                    {rows.map((r) => <td key={r.p} className="py-3">{cell(m, r.vals[m.key])}</td>)}
+                  </tr>
+                ))}
+                <tr className="bg-canvas/60">
+                  <th scope="row" className="py-3 text-start font-bold text-navy">{t('التقييم العام', 'Overall rating')}</th>
+                  {rows.map((r) => <td key={r.p} className="py-3">{rating(r)}</td>)}
                 </tr>
               </tbody>
             </table>
           </div>
+
+          {/* ≤480px: one card per provider, stacked */}
+          <ul className="space-y-3 px-4 pb-4 min-[481px]:hidden">
+            {rows.map((r) => (
+              <li key={r.p} className="rounded-xl border border-line p-4">
+                <h3 className="flex items-center gap-2 font-bold text-navy"><EntityLogo id={r.p} size="md" />{r.name}</h3>
+                <dl className="mt-3 divide-y divide-line">
+                  {METRICS.map((m) => (
+                    <div key={m.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                      <dt className="text-sm text-ink-muted">{t(m.ar, m.en)}</dt>
+                      <dd>{cell(m, r.vals[m.key])}</dd>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-sm font-bold text-navy">{t('التقييم العام', 'Overall rating')}</dt>
+                    <dd>{rating(r)}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-line px-5 py-3 text-xs text-ink-muted">{t('التقييم العام من نسبة الالتزام بمهل العقد: متميز 85% فأعلى، جيد 75–84%، دون المستهدف أقل من 75%.', 'Overall rating from SLA compliance: Excellent 85%+, Good 75–84%, Below target under 75%.')}</p>
         </Card>
 
-        {/* one simple bar chart per metric */}
+        {/* one simple bar chart per metric — same rounded values and the same "best" as the table */}
         <div className="grid gap-6 lg:grid-cols-2">
-          {METRICS.map((m) => {
-            const b = best(m);
-            return (
-              <Card key={m.key}>
-                <CardHeader title={t(m.ar, m.en)} icon={<m.Icon className="size-5" aria-hidden />} sub={m.lowerBetter ? t('الأقل أفضل', 'Lower is better') : t('الأعلى أفضل', 'Higher is better')} />
-                <div className="px-5 pb-5">
-                  <HBars label={t(m.ar, m.en)} max={m.key === 'compliance' ? 100 : undefined} format={(v) => m.fmt(v, ar)}
-                    items={rows.map((r) => {
-                      const v = value(r.st, m);
-                      return { label: r.name, value: v ?? 0, tone: v !== null && v === b ? 'teal' as const : 'navy' as const,
-                        note: v === null ? t('لا توجد بيانات كافية', 'Not enough data') : v === b ? t('الأفضل في هذا المؤشر', 'Best on this metric') : undefined };
-                    })} />
-                </div>
-              </Card>
-            );
-          })}
+          {METRICS.filter((m) => m.chart).map((m) => (
+            <Card key={m.key}>
+              <CardHeader title={t(m.ar, m.en)} icon={<m.Icon className="size-5" aria-hidden />} sub={m.better === 'low' ? t('الأقل أفضل', 'Lower is better') : t('الأعلى أفضل', 'Higher is better')} />
+              <div className="px-5 pb-5">
+                <HBars label={t(m.ar, m.en)} max={m.key === 'compliance' ? 100 : undefined} format={(v) => m.fmt(v, ar)}
+                  items={rows.map((r) => {
+                    const v = r.vals[m.key];
+                    return { label: r.name, value: v ?? 0, tone: isBest(m, v) ? 'teal' as const : 'navy' as const,
+                      note: v === null ? t('لا توجد بيانات كافية', 'Not enough data') : isBest(m, v) ? t('الأفضل في هذا المؤشر', 'Best on this metric') : undefined };
+                  })} />
+              </div>
+            </Card>
+          ))}
         </div>
         <p className="text-xs text-ink-muted">{t('زمن الاستجابة = من رفع الحالة حتى استلامها من المزود، للحالات المصنفة خدمة حرجة. نموذج أولي — المزودون والعقود خيالية.', 'Response time = from raising the case to the provider accepting it, for critical-service cases. Prototype — providers and contracts are fictional.')}</p>
       </div>

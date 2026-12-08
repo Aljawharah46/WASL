@@ -74,7 +74,7 @@ export function CstPortal() {
         </div>
       </header>
 
-      <main id="main" className="flex-1 px-4 py-10 md:py-16">
+      <main id="main" className="flex-1 px-4 pt-10 pb-44 md:py-16" /* mobile: clear the floating accessibility & help buttons */>
         <div className="card mx-auto max-w-md p-6 sm:p-8">
           <span className="grid size-12 place-items-center rounded-lg bg-tint text-secondary" aria-hidden><ShieldCheck className="size-6" /></span>
           <h1 className="type-section mt-4 font-bold text-navy">{t('بوابة الرقابة والتشغيل', 'Oversight & Operations Portal')}</h1>

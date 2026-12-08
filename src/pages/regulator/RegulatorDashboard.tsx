@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Select } from '../../components/ui';
 import { HBars } from '../../components/charts/Charts';
 import { SaudiMap, SaudiMapLegend } from '../../components/charts/SaudiMap';
 import { downloadCsv, exportPdf } from '../../lib/exportPdf';
+import { EntityLogo } from '../../components/brand/EntityLogo';
 import { cn, fmtNumber } from '../../lib/utils';
 import {
   ALERTS, ALERT_KIND, ENTITY_KIND, ISSUES, ISSUE_IDS, MAP_PERIODS, NATIONAL, PART_STATUS, PERF_LEVEL, QUARTERS, REG_ENTITIES, REG_REGIONS, REPORTS,
@@ -301,7 +302,7 @@ function RankTable({ rows }: { rows: RankRow[] }) {
             return (
               <tr key={r.entity.id}>
                 <td className={cn(td, 'ps-5 font-bold text-brand-navy')}>{r.rank}</td>
-                <th scope="row" className="px-3 py-3 text-start font-bold whitespace-nowrap text-ink">{l(r.entity.name)}</th>
+                <th scope="row" className="px-3 py-3 text-start font-bold whitespace-nowrap text-ink"><span className="inline-flex items-center gap-2"><EntityLogo id={r.entity.id} />{l(r.entity.name)}</span></th>
                 <td className="px-3 py-3 whitespace-nowrap text-ink-muted">{l(ENTITY_KIND[r.entity.kind])}</td>
                 <td className={cn(td, 'text-base font-bold text-brand-navy')}>{r.score}</td>
                 <td className="px-3 py-3"><Badge tone={lv.tone}>{l(lv.label)}</Badge></td>
@@ -336,7 +337,7 @@ function ActionsTable({ actions }: { actions: RegAction[] }) {
           <tbody className="divide-y divide-line">
             {actions.map((a) => (
               <tr key={a.id}>
-                <th scope="row" className="px-5 py-2.5 text-start font-semibold whitespace-nowrap text-ink">{l(entityName(a.entityId))}</th>
+                <th scope="row" className="px-5 py-2.5 text-start font-semibold whitespace-nowrap text-ink"><span className="inline-flex items-center gap-2"><EntityLogo id={a.entityId} size="xs" />{l(entityName(a.entityId))}</span></th>
                 <td className="px-5 py-2.5">{l(a.action)}</td>
                 <td className="num px-5 py-2.5 whitespace-nowrap" dir="ltr" style={{ textAlign: 'start' }}>{dmy(a.date)}</td>
               </tr>

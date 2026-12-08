@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   PersonStanding, Bell, ChevronDown, FileText, FlaskConical, Home, Inbox, Languages, LogOut,
-  History, Settings, UserRound, ListChecks, MapPin, FilePlus2, BarChart3, Lock, Landmark, Scale,
+  History, Settings, UserRound, ListChecks, MapPin, FilePlus2, BarChart3, Lock, Building2, Scale,
 } from 'lucide-react';
 import { homeFor, useAuth, usePrefs } from '../app/providers';
 import { useAppState } from '../store/store';
@@ -299,7 +299,7 @@ export function OrgLayout() {
   ];
   return (
     <RequireRole roles={['provider', 'intermediary']}>
-      <PortalShell nav={nav} label={t('تنقل بوابة الجهات', 'Organization navigation')} recipients={user?.orgId ? [user.orgId] : []} base="/org" bellCount={unread}
+      <PortalShell nav={nav} label={t('تنقل بوابة مقدمي الخدمة والمنصات', 'Providers & Platforms Portal navigation')} recipients={user?.orgId ? [user.orgId] : []} base="/org" bellCount={unread}
         sub={<span className="inline-flex items-center gap-2">{user?.orgId && l(orgName(s, user.orgId))}<Badge tone={isIntermediary ? 'info' : 'teal'}>{isIntermediary ? t('منصة وساطة', 'Mediation platform') : t('مقدم خدمة', 'Service provider')}</Badge></span>}>
         <Outlet />
       </PortalShell>
@@ -421,7 +421,7 @@ export function GovSecurityNote({ className }: { className?: string }) {
   return (
     <p className={cn('flex items-center gap-2 text-sm font-medium text-navy', className)}>
       <Lock className="size-4 shrink-0" aria-hidden />
-      {t('بيانات الجهات الحكومية مصنفة ومحمية بصلاحيات وصول مقيدة', 'Government entity data is classified and protected by restricted access permissions')}
+      {t('بيانات المؤسسات والجهات مصنفة ومحمية بصلاحيات وصول مقيدة', 'Organization data is classified and protected by restricted access permissions')}
     </p>
   );
 }
@@ -444,8 +444,8 @@ export function GovLayout() {
   ];
   return (
     <RequireRole roles={['government']}>
-      <PortalShell nav={nav} label={t('تنقل البوابة الحكومية', 'Government portal navigation')} recipients={recipients} base="/government" bellCount={unread}
-        sub={<span className="inline-flex items-center gap-2"><Landmark className="size-4" aria-hidden />{entity ? t(entity.name.ar, entity.name.en) : t('البوابة الحكومية', 'Government portal')}<Badge tone="teal">{t('فريق تقنية المعلومات', 'IT team')}</Badge></span>}
+      <PortalShell nav={nav} label={t('تنقل بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal navigation')} recipients={recipients} base="/government" bellCount={unread}
+        sub={<span className="inline-flex items-center gap-2"><Building2 className="size-4" aria-hidden />{entity ? t(entity.name.ar, entity.name.en) : t('بوابة المؤسسات والجهات الحكومية', 'Enterprise & Government Portal')}<Badge tone="teal">{t('فريق تقنية المعلومات', 'IT team')}</Badge></span>}
         footer={(
           <footer className="border-t border-line bg-surface">
             <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">

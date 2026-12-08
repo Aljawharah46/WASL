@@ -92,7 +92,7 @@ export const routingService: RoutingService = {
     }
     rules.push({ ar: `الخدمة (${SERVICES[summary.service].ar}) يقدمها ${provider.name.ar} ← الجهة المسؤولة`, en: `Service (${SERVICES[summary.service].en}) is provided by ${provider.name.en} → responsible organization` });
     let dept: string;
-    if (summary.service === 'enterprise') { dept = ['network', 'backbone', 'fiber'].find((d) => provider.departments.some((x) => x.id === d)) ?? provider.departments[0].id; rules.push({ ar: 'عطل في اتصال جهة حكومية بموجب عقد ← فريق الشبكات لدى المزود', en: 'Contracted government connectivity fault → provider network team' }); }
+    if (summary.service === 'enterprise') { dept = ['network', 'backbone', 'fiber'].find((d) => provider.departments.some((x) => x.id === d)) ?? provider.departments[0].id; rules.push({ ar: 'عطل في اتصال مؤسسة أو جهة بموجب عقد ← فريق الشبكات لدى المزود', en: 'Contracted government connectivity fault → provider network team' }); }
     else if (summary.service === 'billing') { dept = 'billing'; rules.push({ ar: 'اعتراض مالي ← قسم الفوترة', en: 'Financial dispute → Billing' }); }
     else if (incident) { dept = provider.departments.some((d) => d.id === 'network') ? 'network' : 'radio'; rules.push({ ar: 'مرتبطة بعطل مشترك محتمل ← فريق الشبكات', en: 'Linked to a possible shared outage → Network team' }); }
     else if (summary.service === 'mobile_network') { dept = provider.departments.some((d) => d.id === 'radio') ? 'radio' : 'network'; rules.push({ ar: 'مشكلة تغطية فردية ← فريق الشبكة/التغطية', en: 'Individual coverage issue → Network/coverage team' }); }

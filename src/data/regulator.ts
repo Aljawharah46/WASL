@@ -1,7 +1,7 @@
 /**
  * Regulator dashboard (لوحة الرقابة والتشغيل) — FICTIONAL, aggregated and anonymized demo data.
- * National-scale figures only: no customer data. Entity names are placeholders
- * (مزود أ/ب/ج، منصة وساطة س/ص/ع). Core rule: entities never turn a case away — they can only
+ * National-scale figures only: no customer data. Entity names are invented brands
+ * (شبكة الأفق، نطاق، مدار نت؛ باقتك، قارن، وفّر). Core rule: entities never turn a case away — they can only
  * submit a reassignment request with a reason that a WASL staff member reviews.
  */
 import type { L } from '../types';
@@ -10,12 +10,12 @@ export type EntityKind = 'provider' | 'aggregator';
 export interface RegEntity { id: string; kind: EntityKind; name: L }
 
 export const REG_ENTITIES: RegEntity[] = [
-  { id: 'prov-a', kind: 'provider', name: { ar: 'مزود (أ)', en: 'Provider (A)' } },
-  { id: 'prov-b', kind: 'provider', name: { ar: 'مزود (ب)', en: 'Provider (B)' } },
-  { id: 'prov-c', kind: 'provider', name: { ar: 'مزود (ج)', en: 'Provider (C)' } },
-  { id: 'agg-s', kind: 'aggregator', name: { ar: 'منصة وساطة (س)', en: 'Mediation platform (X)' } },
-  { id: 'agg-y', kind: 'aggregator', name: { ar: 'منصة وساطة (ص)', en: 'Mediation platform (Y)' } },
-  { id: 'agg-z', kind: 'aggregator', name: { ar: 'منصة وساطة (ع)', en: 'Mediation platform (Z)' } },
+  { id: 'prov-a', kind: 'provider', name: { ar: 'شبكة الأفق', en: 'Ofuq Network' } },
+  { id: 'prov-b', kind: 'provider', name: { ar: 'نطاق', en: 'Nitaq' } },
+  { id: 'prov-c', kind: 'provider', name: { ar: 'مدار نت', en: 'Madar Net' } },
+  { id: 'agg-s', kind: 'aggregator', name: { ar: 'باقتك', en: 'Baqatak' } },
+  { id: 'agg-y', kind: 'aggregator', name: { ar: 'قارن', en: 'Qarin' } },
+  { id: 'agg-z', kind: 'aggregator', name: { ar: 'وفّر', en: 'Waffir' } },
 ];
 export const ENTITY_KIND: Record<EntityKind, L> = {
   provider: { ar: 'مزود خدمة', en: 'Service provider' },
@@ -103,23 +103,23 @@ export const ALERT_KIND: Record<AlertKind, { label: L; tone: 'critical' | 'high'
 export interface OversightAlert { id: string; kind: AlertKind; entityId?: string; iso: string; minutesAgo: number; text: L }
 export const ALERTS: OversightAlert[] = [
   { id: 'AL-3107', kind: 'resolution_overdue', entityId: 'prov-b', iso: 'SA-02', minutesAgo: 12,
-    text: { ar: 'مزود (ب) · 37 حالة تجاوزت مهلة الحل في منطقة مكة المكرمة', en: 'Provider (B) · 37 cases exceeded the resolution deadline in Makkah' } },
+    text: { ar: 'نطاق · 37 حالة تجاوزت مهلة الحل في منطقة مكة المكرمة', en: 'Nitaq · 37 cases exceeded the resolution deadline in Makkah' } },
   { id: 'AL-3106', kind: 'acceptance_overdue', entityId: 'agg-y', iso: 'SA-01', minutesAgo: 40,
-    text: { ar: 'منصة وساطة (ص) لم تستلم 9 حالات مشتركة خلال مهلة الاستلام · صُعّدت تلقائيًا', en: 'Mediation platform (Y) did not accept 9 shared cases within the acceptance deadline · auto-escalated' } },
+    text: { ar: 'قارن لم تستلم 9 حالات مشتركة خلال مهلة الاستلام · صُعّدت تلقائيًا', en: 'Qarin did not accept 9 shared cases within the acceptance deadline · auto-escalated' } },
   { id: 'AL-3105', kind: 'spike', iso: 'SA-01', minutesAgo: 60,
     text: { ar: 'ارتفاع 340% في بلاغات انقطاع الألياف · الرياض (حي النرجس وما حوله)', en: '340% rise in fiber outage reports · Riyadh (Al Narjis and surroundings)' } },
   { id: 'AL-3104', kind: 'resolution_near', entityId: 'prov-a', iso: 'SA-04', minutesAgo: 120,
-    text: { ar: 'مزود (أ) · 112 حالة تجاوزت 80% من مهلة الحل', en: 'Provider (A) · 112 cases passed 80% of the resolution deadline' } },
+    text: { ar: 'شبكة الأفق · 112 حالة تجاوزت 80% من مهلة الحل', en: 'Ofuq Network · 112 cases passed 80% of the resolution deadline' } },
   { id: 'AL-3103', kind: 'acceptance_overdue', entityId: 'prov-a', iso: 'SA-04', minutesAgo: 185,
-    text: { ar: 'مزود (أ) · 14 حالة تجاوزت مهلة الاستلام في المنطقة الشرقية · صُعّدت تلقائيًا', en: 'Provider (A) · 14 cases exceeded the acceptance deadline in the Eastern Province · auto-escalated' } },
+    text: { ar: 'شبكة الأفق · 14 حالة تجاوزت مهلة الاستلام في المنطقة الشرقية · صُعّدت تلقائيًا', en: 'Ofuq Network · 14 cases exceeded the acceptance deadline in the Eastern Province · auto-escalated' } },
   { id: 'AL-3102', kind: 'spike', iso: 'SA-14', minutesAgo: 240,
     text: { ar: 'ارتفاع 180% في بلاغات ضعف تغطية الجوال · أبها', en: '180% rise in weak mobile coverage reports · Abha' } },
   { id: 'AL-3101', kind: 'resolution_overdue', entityId: 'agg-z', iso: 'SA-03', minutesAgo: 310,
-    text: { ar: 'منصة وساطة (ع) · 11 حالة مشتركة تجاوزت مهلة الحل في المدينة المنورة', en: 'Mediation platform (Z) · 11 shared cases exceeded the resolution deadline in Madinah' } },
+    text: { ar: 'وفّر · 11 حالة مشتركة تجاوزت مهلة الحل في المدينة المنورة', en: 'Waffir · 11 shared cases exceeded the resolution deadline in Madinah' } },
   { id: 'AL-3100', kind: 'resolution_near', entityId: 'prov-c', iso: 'SA-02', minutesAgo: 420,
-    text: { ar: 'مزود (ج) · 46 حالة تجاوزت 80% من مهلة الحل في جدة', en: 'Provider (C) · 46 cases passed 80% of the resolution deadline in Jeddah' } },
+    text: { ar: 'مدار نت · 46 حالة تجاوزت 80% من مهلة الحل في جدة', en: 'Madar Net · 46 cases passed 80% of the resolution deadline in Jeddah' } },
   { id: 'AL-3099', kind: 'acceptance_overdue', entityId: 'agg-y', iso: 'SA-02', minutesAgo: 560,
-    text: { ar: 'منصة وساطة (ص) · 6 حالات تجاوزت مهلة الاستلام · صُعّدت تلقائيًا', en: 'Mediation platform (Y) · 6 cases exceeded the acceptance deadline · auto-escalated' } },
+    text: { ar: 'قارن · 6 حالات تجاوزت مهلة الاستلام · صُعّدت تلقائيًا', en: 'Qarin · 6 cases exceeded the acceptance deadline · auto-escalated' } },
   { id: 'AL-3098', kind: 'spike', iso: 'SA-04', minutesAgo: 720,
     text: { ar: 'ارتفاع 120% في بلاغات الخصم المكرر بعد الشراء · الدمام', en: '120% rise in duplicate charge reports after purchase · Dammam' } },
 ];

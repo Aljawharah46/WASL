@@ -220,8 +220,9 @@ export interface GovSite {
   id: string;
   name: L;
   region: Region;
-  /** position on the simplified site map, in % of its width/height */
-  map: { x: number; y: number };
+  /** district (fictional site, real district name) and map position — all demo sites are in Riyadh */
+  district: L;
+  geo: { lat: number; lng: number };
   /** approximate staff and devices served by the site */
   users: number;
   services: GovService[];
