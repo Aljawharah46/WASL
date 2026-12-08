@@ -81,3 +81,14 @@ ehthumbs.db
 !.vscode/settings.json
 
 .claude/
+
+# ---------- Presentation / video exports & scratch files (never commit) ----------
+# The app's own audio is MP3 under public/demo-audio/ and stays tracked.
+*.mp4
+*.mov
+*.webm
+*.wav
+*.zip
+*.tmp
+tmp/
+temp/
