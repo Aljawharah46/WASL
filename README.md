@@ -11,6 +11,8 @@
   &nbsp;·&nbsp;
   ▶️ <a href="https://wasl-tau-ivory.vercel.app/demo"><strong>Interactive demo</strong></a>
   &nbsp;·&nbsp;
+  🎬 <a href="media/WASL-Video.mp4"><strong>Demo video</strong></a>
+  &nbsp;·&nbsp;
   📦 <a href="https://github.com/Aljawharah46/WASL">Source code</a>
 </p>
 
